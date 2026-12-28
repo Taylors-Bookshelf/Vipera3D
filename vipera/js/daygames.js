@@ -37,6 +37,8 @@ export class Coil extends Board {
   reach(c) {                                                 // go to the square under the finger, cutting one corner if it skipped diagonally
     if (c < 0 || !this.path.length || this.over) return; const p = this.p, w = p.w; let next = coil.put(p, this.path, c);
     if (next === this.path && c !== this.head) { const h = this.head, dx = c % w - h % w, dy = Math.floor(c / w) - Math.floor(h / w); if (Math.abs(dx) + Math.abs(dy) === 2 && dx && dy) for (const m of [h + dx, h + dy * w]) { const a = coil.put(p, this.path, m), b = a.length > this.path.length ? coil.put(p, a, c) : a; if (b.length === this.path.length + 2) { this.set(a); next = b; break; } } }
+    const n = this.path.length; if (next === this.path && n > 2 && c === this.path[n - 3]) next = this.path.slice(0, -2);      // dragging back round a corner
+    if (next === this.path && c !== this.head && this.path.includes(c) && heading(p, this.head, c) >= 0) this.env.tip('That square is taken. To step back, drag back along the body or tap Undo.');
     this.set(next);
   }
   key(d) { if (!this.path.length) return this.crack(); const c = beside(this.p, this.head, d); if (c < 0) return; const n = coil.put(this.p, this.path, c), back = this.path.length > 1 && c === this.path[this.path.length - 2]; if (n.length < this.path.length && !back) return; if (n !== this.path) { this.mark(); this.set(n); } }
@@ -127,45 +129,37 @@ export class Burrow extends Board {
 }
 
 // --- Maze ------------------------------------------------------------------------------------------------------------
+const PACE = 5.6;                                          // squares a second
 export class Maze extends Board {
   constructor(p, env) { super(p, env); this.reset(true); }
-  reset(first) { const p = this.p; this.cells = [p.start]; this.d = -1; this.got = 0; this.turns = 0; this.f = 0; this.to = -1; this.route = []; this.next = -1; this.hist = []; this.legs = []; this.gate = 0; this.tilt = -1; if (!first) this.log.push('restart'); this.tips(); }
+  reset(first) { const p = this.p; this.best ??= maze.solve(p, undefined, undefined, undefined, true).steps; this.cells = [p.start]; this.d = this.was = -1; this.got = 0; this.f = 0; this.to = -1; this.next = -1; this.chosen = false; this.trail = []; this.hist = []; this.legs = []; this.gate = 0; this.tilt = -1; if (!first) this.log.push('restart'); this.tips(); }
   get at() { return this.cells[this.cells.length - 1]; }
-  get resting() { return this.to < 0 && !this.route.length && !this.over; }
-  tips() { const all = this.got === maze.all(this.p); this.env.tip(this.over ? '' : this.cells.length < 2 ? 'Tap an arrow, or drag from the head. Get the eggs, then leave by the gate.' : all ? 'The gate is open!' : ''); }
+  get resting() { return this.to < 0 && !this.over; }
+  tips() { const all = this.got === maze.all(this.p); this.env.tip(this.over ? '' : this.cells.length < 2 && this.to < 0 ? 'Plan your way first. Swipe to set off: it keeps moving, so swipe before each turn.' : all ? 'The gate is open!' : ''); }
   ways() { return maze.ways(this.p, this.at, this.d, this.got); }
-  pick(d) { if (this.over) return; if (this.to >= 0 || this.route.length) { this.next = d; return; } if (!this.ways().includes(d)) { this.env.sfx.nope(); if (d === (this.d + 2) % 4 && this.p.open[this.at] >> d & 1) this.env.tip("It's too tight to turn round in here."); return; } this.hist.push({ n: this.cells.length, d: this.d, got: this.got, turns: this.turns, legs: this.legs.length }); this.env.begin(); this.log.push('RDLU'[d]); this.set(d); }
-  set(d) { if (this.d >= 0 && d !== this.d) { this.turns++; } this.d = d; this.to = beside(this.p, this.at, d); this.f = 0; this.env.changed(); }
+  // Ask for a direction. It's taken at the next square where that way is open; a moment too late still counts, unless the next square
+  // has that way open too.
+  pick(d) {
+    if (this.over || d === this.d && this.to >= 0) { this.next = -1; return; } this.log.push('RDLU'[d]);
+    if (this.to >= 0) { if (this.f < 0.35 && !this.chosen && this.was >= 0 && maze.ways(this.p, this.at, this.was, this.got).includes(d) && !maze.ways(this.p, this.to, this.d, this.got).includes(d)) { const f = this.f; this.d = this.was; this.set(d); this.f = f * 0.4; this.chosen = true; } else if (d !== (this.d + 2) % 4) this.next = d; return; }
+    if (!this.ways().includes(d)) { this.env.sfx.nope(); if (d === (this.d + 2) % 4 && this.p.open[this.at] >> d & 1) this.env.tip("It's too tight to turn round in here."); return; }
+    this.env.begin(); this.set(d); this.chosen = true; this.tips();
+  }
+  set(d) { this.was = this.d; this.d = d; this.to = beside(this.p, this.at, d); this.f = 0; }
   arrive() {
-    const p = this.p; this.cells.push(this.to); this.to = -1; const e = p.eggs.indexOf(this.at); if (e >= 0 && !(this.got >> e & 1)) { this.got |= 1 << e; this.ate(this.at, this.got === maze.all(p)); if (this.got === maze.all(p)) this.env.sfx.open(); } else this.env.sfx.step(0.2);
-    if (this.at === p.exit) { this.legs.push(this.env.ms()); this.route = []; this.finish(); return; }
-    if (!this.route.length && this.trace && this.aim !== this.at) { this.follow(); if (this.to >= 0) { this.tips(); this.env.changed(); return; } }
-    if (this.route.length) this.set(this.route.shift());
-    else { const w = this.ways(); if (this.next >= 0 && this.next !== this.d && w.includes(this.next)) { const d = this.next; this.next = -1; this.pick(d); } else if (!this.trace && !maze.stops(p, this.at, this.d, this.got, this.env.corners())) this.set(w[0]); else this.next = -1; } this.tips(); this.env.changed();
+    const p = this.p; this.cells.push(this.to); this.to = -1; if (this.trail[0] === this.at) this.trail.shift(); else this.trail = [];
+    const e = p.eggs.indexOf(this.at); if (e >= 0 && !(this.got >> e & 1)) { this.got |= 1 << e; this.ate(this.at, this.got === maze.all(p)); if (this.got === maze.all(p)) this.env.sfx.open(); this.tips(); }
+    if (this.at === p.exit) { this.legs.push(this.env.ms()); this.finish(); return; }
+    const d = maze.onward(p, this.at, this.d, this.got, this.next); this.chosen = d >= 0 && d === this.next; if (this.chosen) this.env.sfx.step(0.35); if (d < 0 || this.chosen) this.next = -1; if (d >= 0) this.set(d); this.env.changed();
   }
-  down(x, y) {
-    this.from = [x, y]; this.swiped = false; if (this.over) return; if (this.resting) for (const d of this.ways()) { const [a, b] = this.arrow(d); if (Math.hypot(x - a, y - b) < this.S * 0.52) { this.from = null; return this.pick(d); } }
-    const [hx, hy] = this.headAt(); if (Math.hypot(x - hx, y - hy) < this.S * 1.05) { this.trace = true; }
-  }
-  move(x, y) {
-    if (this.trace) { const c = this.cell(x, y); if (c >= 0 && c !== this.aim) { this.aim = c; this.follow(); } return; }
-    if (!this.from) return; const dx = x - this.from[0], dy = y - this.from[1]; if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return; this.from = [x, y]; const d = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 0 : 2 : dy > 0 ? 1 : 3; if (this.swiped !== d) { this.swiped = d; this.pick(d); }
-  }
-  // Follow the line the finger draws: each new square is added to the end of the route, and going back over it takes squares off
-  // again. If the way on is still shut (the gate), the snake tries again at every square it reaches.
-  follow() {
-    const p = this.p, aim = this.aim, gain = (got, c) => { const e = p.eggs.indexOf(c); return e < 0 ? got : got | 1 << e; }; if (this.over || aim < 0) return;
-    let c = this.to >= 0 ? this.to : this.at, d = this.d, got = gain(this.got, c); if (aim === c) { this.route = []; return; }
-    for (let i = 0; i < this.route.length; i++) { d = this.route[i]; c = beside(p, c, d); got = gain(got, c); if (c === aim) { this.route.length = i + 1; return; } }
-    const r = maze.route(p, c, d, got, aim); if (!r || r.length > 6) { if (!this.route.length && d >= 0 && aim === beside(p, c, (d + 2) % 4)) this.env.tip("It's too tight to turn round in here."); return; }
-    this.route.push(...r); if (this.to < 0) { this.hist.push({ n: this.cells.length, d: this.d, got: this.got, turns: this.turns, legs: this.legs.length }); this.env.begin(); this.log.push('drag'); this.set(this.route.shift()); }
-  }
-  up() { this.from = null; this.trace = false; this.aim = -1; }
+  down(x, y) { this.from = [x, y]; if (this.resting) for (const d of this.ways()) { const [a, b] = this.arrow(d); if (Math.hypot(x - a, y - b) < this.S * 0.52) { this.from = null; return this.pick(d); } } }
+  move(x, y) { if (!this.from) return; const dx = x - this.from[0], dy = y - this.from[1]; if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return; this.from = [x, y]; this.pick(Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 0 : 2 : dy > 0 ? 1 : 3); }
+  up() { this.from = null; }
   key(d) { this.pick(d); }
-  undo() { if (this.over || !this.hist.length) return; const h = this.hist.pop(); this.cells.length = h.n; this.d = h.d; this.got = h.got; this.turns = h.turns; this.legs.length = Math.min(this.legs.length, h.legs); this.to = -1; this.f = 0; this.route = []; this.next = -1; this.shown = -1; this.log.push('undo'); this.env.sfx.click(); this.tips(); this.env.changed(); }
-  hint() { if (!this.resting) return; this.hints++; this.log.push('hint'); const w = maze.solve(this.p, this.at, this.d, this.got); this.shown = heading(this.p, w.cells[0], w.cells[1]); this.shownAt = this.cells.length; const best = this.turns + w.turns; this.env.tip(best > this.p.par ? `Gold is the best way on. From here you can finish in ${best} turns.` : 'Gold is the best way on.'); }
-  info() { return [['Turns', this.turns], ['Fewest', this.p.par]]; }
-  result() { return { moves: this.turns, par: this.p.par, legs: this.legs }; }
+  undo() { }
+  hint() { if (this.over) return; this.hints++; this.log.push('hint'); const c = this.to >= 0 ? this.to : this.at, e = this.p.eggs.indexOf(c), w = maze.solve(this.p, c, this.d, e < 0 ? this.got : this.got | 1 << e, true); this.trail = w ? w.cells.slice(this.to >= 0 ? 0 : 1, 11) : []; this.env.tip('Follow the gold dots.'); }
+  info() { let n = 0; for (let g = this.got; g; g >>= 1) n += g & 1; return [['Eggs', n + '/' + this.p.eggs.length]]; }
+  result() { return { moves: this.cells.length - 1, par: this.best, legs: this.legs }; }
   headAt() { const a = this.xy(this.at); if (this.to < 0) return a; const b = this.xy(this.to); return [lerp(a[0], b[0], this.f), lerp(a[1], b[1], this.f)]; }
   arrow(d) { const [x, y] = this.xy(this.at); return [x + DIR[d][0] * this.S * 0.84, y + DIR[d][1] * this.S * 0.84]; }
   layout(W, H, r) { const S = Math.min(r.w / (this.p.w + 0.35), r.h / (this.p.h + 1.7), 84), w = S * this.p.w, h = S * this.p.h; super.layout(W, H, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h }); }
@@ -179,10 +173,12 @@ export class Maze extends Board {
   }
   draw(g, dt, k) {
     this.t += dt; this.gulp = Math.max(0, this.gulp - dt * 4); const { p, S } = this;
-    let go = dt * (this.trace || this.route.length ? 10.5 : 7.2); while (this.to >= 0 && go > 0) { const m = Math.min(go, 1 - this.f); this.f += m; go -= m; if (this.f >= 0.9999) this.arrive(); }
+    let go = dt * PACE; while (this.to >= 0 && go > 0) { const m = Math.min(go, 1 - this.f); this.f += m; go -= m; if (this.f >= 0.9999) this.arrive(); }
     this.scene(g, k); p.eggs.forEach((c, i) => { if (this.got >> i & 1) return; const [x, y] = this.xy(c); egg(g, x, y, S * 0.24, { spot: '#ff5b4d', tilt: this.env.calm ? 0 : Math.sin(this.t * 3 + i * 2) * 0.12 }); });
-    // Arrows on the floor for every way on
-    if (this.resting) for (const d of this.ways()) { const [x, y] = this.arrow(d), best = this.shown === d && this.shownAt === this.cells.length, b = this.env.calm ? 0 : Math.sin(this.t * 6) * S * 0.035, q = S * 0.27; g.save(); g.translate(x + DIR[d][0] * b, y + DIR[d][1] * b); dot(g, 0, S * 0.045, q * 1.12, '#11323c60'); dot(g, 0, 0, q * 1.12, INK); dot(g, 0, 0, q * 0.94, best ? '#ffd23f' : '#ffffff'); g.rotate(d * Math.PI / 2); g.strokeStyle = best ? INK : '#ff5b4d'; g.lineWidth = S * 0.09; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(-q * 0.24, -q * 0.44); g.lineTo(q * 0.3, 0); g.lineTo(-q * 0.24, q * 0.44); g.stroke(); g.restore(); }
+    this.trail.forEach((c, i) => { const [x, y] = this.xy(c); dot(g, x, y, S * 0.15, INK); dot(g, x, y, S * 0.1, '#ffd23f'); });
+    if (this.next >= 0 && !this.over) { const [x, y] = this.headAt(), q = S * 0.2, a = S * 0.72; g.save(); g.translate(x + DIR[this.next][0] * a, y + DIR[this.next][1] * a); g.rotate(this.next * Math.PI / 2); g.lineCap = g.lineJoin = 'round'; for (const [c, w] of [[INK, 0.17], ['#ffffff', 0.09]]) { g.strokeStyle = c; g.lineWidth = S * w; g.beginPath(); g.moveTo(-q * 0.4, -q * 0.8); g.lineTo(q * 0.4, 0); g.lineTo(-q * 0.4, q * 0.8); g.stroke(); } g.restore(); }      // the turn you've asked for
+    // Arrows on the floor for every way on, whenever it's waiting for you
+    if (this.resting) for (const d of this.ways()) { const [x, y] = this.arrow(d), best = this.trail[0] === beside(p, this.at, d), b = this.env.calm ? 0 : Math.sin(this.t * 6) * S * 0.035, q = S * 0.27; g.save(); g.translate(x + DIR[d][0] * b, y + DIR[d][1] * b); dot(g, 0, S * 0.045, q * 1.12, '#11323c60'); dot(g, 0, 0, q * 1.12, INK); dot(g, 0, 0, q * 0.94, best ? '#ffd23f' : '#ffffff'); g.rotate(d * Math.PI / 2); g.strokeStyle = best ? INK : '#ff5b4d'; g.lineWidth = S * 0.09; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(-q * 0.24, -q * 0.44); g.lineTo(q * 0.3, 0); g.lineTo(-q * 0.24, q * 0.44); g.stroke(); g.restore(); }
     // The snake, trailing back through the squares it came from
     const u = this.xy(p.start); let pts = [[u[0], u[1] + S * 1.3], ...this.cells.map(c => this.xy(c))]; if (this.to >= 0) pts.push(this.headAt()); if (this.end) { const e = this.xy(p.exit), q = Math.min(1, this.end / 0.9); pts.push([e[0], e[1] - q * (this.y + S * 5)]); }
     let n = 0; for (let g2 = this.got; g2; g2 >>= 1) n += g2 & 1; snake(g, cut(pts.reverse(), S * (1.35 + 0.5 * n)), S * 0.42, this.env.skin, { ...this.look(), round: S * 0.34 });

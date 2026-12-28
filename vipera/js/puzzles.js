@@ -8,9 +8,10 @@ export const heading = (p, a, b) => [0, 1, 2, 3].find(d => beside(p, a, d) === b
 // --- Coil: one snake, laid over every square, picking up the eggs in order -------------------------------------------
 // p: { w, h, rocks, eggs (first is where it hatches, last is where it ends), sol }
 export const coil = {
-  // The path after touching cell c: a neighbour extends it, a cell already covered winds it back to there.
+  // The path after touching cell c: a free neighbour extends it, and the square it just came from takes one step back.
+  // Any other covered square is simply in the way, so brushing against the body never undoes anything.
   put(p, path, c) {
-    const at = path.indexOf(c); if (at >= 0) return at === path.length - 1 ? path : path.slice(0, at + 1);
+    const at = path.indexOf(c); if (at >= 0) return at === path.length - 2 ? path.slice(0, -1) : path;
     if (p.rocks.includes(c) || heading(p, path[path.length - 1], c) < 0) return path;
     const e = p.eggs.indexOf(c); if (e > 0 && e !== coil.got(p, path) || e === p.eggs.length - 1 && path.length < coil.size(p) - 1) return path;   // in order, and the last egg only once every other square is covered
     return [...path, c];
@@ -47,25 +48,15 @@ export const burrow = {
   },
 };
 
-// --- Maze: gather the eggs, leave by the gate, in as few turns as you can ------------------------------------------------
-// p: { w, h, open (one bit per direction), start, exit, eggs, par, sol (cells) }. The snake never doubles back.
+// --- Maze: gather the eggs, then out by the gate as fast as you can ------------------------------------------------------
+// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never doubles back, and never stops for a junction.
 export const maze = {
   all: p => (1 << p.eggs.length) - 1,
   open: (p, c, d, got) => !!(p.open[c] >> d & 1) && (beside(p, c, d) !== p.exit || got === maze.all(p)),
   // Ways on from a cell when you arrived heading d (-1: anywhere).
   ways: (p, c, d, got) => [0, 1, 2, 3].filter(e => maze.open(p, c, e, got) && (d < 0 || e !== (d + 2) % 4)),
-  // Would the snake stop here? At every junction, and wherever a wall is dead ahead. `corners` false rolls round plain bends.
-  stops(p, c, d, got, corners = true) { const w = maze.ways(p, c, d, got); return d < 0 || w.length !== 1 || corners && w[0] !== d; },
-  // Shortest walk to a cell without doubling back, for following a finger.
-  route(p, c, d, got, to) {
-    const q = [[c, d, -1]], seen = new Set([c * 5 + d + 1]);
-    for (let i = 0; i < q.length; i++) {
-      const [k, e] = q[i]; if (k === to && i) { const out = []; for (let j = i; q[j][2] >= 0; j = q[j][2]) out.unshift(q[j][1]); return out; }
-      const g = p.eggs.reduce((m, x, n) => q.length && k === x ? m | 1 << n : m, got);
-      for (const w of maze.ways(p, k, e, g)) { const n = beside(p, k, w), id = n * 5 + w + 1; if (!seen.has(id)) { seen.add(id); q.push([n, w, i]); } }
-    }
-    return null;
-  },
+  // Where a gliding snake goes next: the turn you asked for, else straight on, else round the bend. -1: a wall ahead and a choice to make.
+  onward(p, c, d, got, want = -1) { const w = maze.ways(p, c, d, got); return w.includes(want) ? want : w.includes(d) ? d : w.length === 1 ? w[0] : -1; },
   // Fewest turns (then fewest cells) from a state to the gate; byLength swaps the two.
   solve(p, c = p.start, d = -1, got = 0, byLength = false) {
     const best = new Map(), bins = [[[c, d, got, 0, 0, null]]];

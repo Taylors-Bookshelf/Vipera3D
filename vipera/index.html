@@ -44,9 +44,13 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 .logo h1{font-size:clamp(56px,18.5vmin,150px);white-space:nowrap;color:#fff;-webkit-text-stroke:.09em var(--ink);paint-order:stroke fill;filter:drop-shadow(0 .06em 0 var(--ink))}
 .logo span{color:var(--sun)}
 .play{display:flex;flex-direction:column;align-items:center;gap:16px;padding-bottom:3vh}
-.arena{display:flex;align-items:center;gap:8px;background:var(--paper);border-radius:22px;padding:8px;box-shadow:0 4px 0 #11323c33}
-.arena>div{width:min(206px,50vw);text-align:center}.arena b{display:block;font:400 21px/1.1 "Lilita One",Nunito,sans-serif}.arena small{font-size:13px;font-weight:700;display:block}
-.arena button{box-shadow:none;background:var(--soft)}
+.play .big{width:min(310px,80vw);padding-left:12px;padding-right:12px}#dailyBtn{background:var(--sun);color:var(--ink);box-shadow:0 7px 0 var(--sun2)}#dailyBtn:active{box-shadow:0 2px 0 var(--sun2)}
+.scale{display:inline-block;width:.86em;height:.98em;border-radius:50% 50% 50% 50%/34% 34% 66% 66%;background:#2fc7a0;border:.13em solid #0f6b58;vertical-align:-.13em;margin-right:.28em}
+.world{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:2px solid var(--soft);scroll-margin:90px}.world img{flex:none;width:92px;height:92px;border-radius:50%;background:#2a1766}.world>div{flex:1}.world>div>b{font:400 21px/1.1 "Lilita One",Nunito,sans-serif;display:block;margin-bottom:8px}
+.world.shut img{filter:grayscale(.85) brightness(.75)}.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.trio button{position:relative;padding:7px 4px 6px;min-height:58px;line-height:1.1}.trio button b{display:block;font:400 25px/1 "Lilita One",Nunito,sans-serif}.trio small{font-size:13px;font-weight:700}
+.card .trio button.next{background:var(--coral)!important;color:#fff;box-shadow:0 4px 0 var(--coral2)!important}.trio button.locked{opacity:1;color:#4a6670;box-shadow:none!important}.trio .lock{position:absolute;right:-5px;top:-6px;width:22px;height:22px;padding:3px;border-radius:50%;background:#4a6670;color:#fff;stroke-width:3}.trio em{position:absolute;right:-5px;top:-6px;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:#1f8a4c;color:#fff;font:900 11px/18px Nunito,sans-serif}
+@media(max-width:480px){#worlds small{font-size:12px}.world{gap:12px}.world img{width:74px;height:74px}.trio{gap:9px}}
+.up button[aria-checked=true]{background:var(--green)!important}.skins small{display:block}.skins+.up{margin-top:12px}#tweaks textarea{margin-top:10px}
 
 #hud{position:absolute;inset:0;pointer-events:none;padding:12px}
 #hud .stat{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
@@ -79,7 +83,7 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.card .big{width:100%;margin-bottom:12px}
 .mixer{display:grid;grid-template-columns:auto 1fr 64px;align-items:center;gap:10px 14px;margin:10px 0 20px;text-align:left}.mixer button{padding:8px 0}.mixer button[aria-checked=true]{background:var(--green);color:#fff;box-shadow:0 4px 0 #1d9147}input[type=range]{flex:1;accent-color:var(--coral);height:32px;margin:0}
 .shop{width:min(760px,100%);max-height:100%;overflow:auto;text-align:left}
-.card.shop{padding-top:0}.shop header{display:flex;align-items:center;gap:12px;margin:0 -24px 14px;padding:18px 24px 12px;position:sticky;top:0;z-index:1;background:var(--paper)}.shop header h2{flex:1;margin:0}
+.card.shop{padding-top:0}.shop header{display:flex;align-items:center;gap:12px;margin:0 -24px 14px;padding:18px 24px 12px;position:sticky;top:0;z-index:1;background:var(--paper)}.shop header h2{flex:1;margin:0}@media(max-width:480px){#shop header{gap:8px}#shop header h2{font-size:28px}#shop header .pill{font-size:16px;padding:7px 11px}}
 .shop .pill{background:var(--soft);box-shadow:none}.shop h3{margin:18px 0 8px;font:400 22px "Lilita One",Nunito,sans-serif}
 .up{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.up>div{background:var(--soft);border-radius:18px;padding:12px 14px;display:flex;align-items:center;gap:10px}.up>div>div{flex:1;font-size:14px;font-weight:700}.up b{display:block;font-size:17px;font-weight:900}
 .pips{display:flex;gap:4px;margin-top:6px}.pips i{flex:1;max-width:24px;height:8px;border-radius:5px;background:#11323c26}.pips i.on{background:var(--green)}
@@ -100,7 +104,7 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 #grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}#grid button{padding:0;background:var(--soft);box-shadow:none}
 #load{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#2a1766;color:#fff;font:400 30px "Lilita One",Nunito,sans-serif;text-align:center;padding:24px}
 @media(max-width:700px){#board{width:128px;font-size:13px;padding:6px 9px}#bar{width:38vw}#bossbar{font-size:13px;padding:5px 9px 8px}#lvl{font-size:22px;padding:7px 11px 8px}#lvl small{font-size:13px}.logo{top:15vh}.up>div{padding:10px 12px}}
-@media(max-height:480px){.logo{top:5vh}.logo h1{font-size:70px}.play{gap:9px;padding-bottom:0}button.big{font-size:24px;padding:9px 38px 11px}.card{padding:14px 20px}.card h2{font-size:28px}.nums{margin:8px 0 10px}#say{top:31%}}
+@media(max-height:480px){.logo{top:5vh}.logo h1{font-size:70px}.play{flex-direction:row;gap:14px;padding-bottom:0}.play .big{width:min(270px,42vw)}button.big{font-size:24px;padding:9px 38px 11px}.card{padding:14px 20px}.card h2{font-size:28px}.nums{margin:8px 0 10px}#say{top:31%}}
 @media(prefers-reduced-motion:reduce){#say{transition:none}}
 @media (max-width:350px){#bar,.tweaking #bar{left:142px;width:112px}#bossbar{font-size:12px;padding:5px 6px 8px}.menu{padding:12px}.top,.top div{gap:7px}.pill{font-size:17px;padding:8px 12px}.shop header h2{font-size:28px}}
 @media (max-width:350px) and (orientation:portrait){#say{top:28.5%;font-size:25px}#say small{font-size:14px}}
@@ -111,7 +115,7 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 <div id="stage"><canvas id="gl"></canvas><canvas id="labels"></canvas></div>
 
 <div id="hud" class="hide">
-  <div class="stat"><div id="lvl" class="num"><small>Level</small> <span id="lvlN">1</span></div><div id="testing" class="pill hide">Test round</div></div>
+  <div class="stat"><div id="lvl" class="num"><small>Size</small> <span id="lvlN">1</span></div><div id="testing" class="pill hide">Test round</div></div>
   <div id="bar"><div class="track"><div id="fill"></div></div><div id="clock" class="num">1:30</div><div id="bossbar" class="hide"><span id="bosstext"></span><div class="t"><div id="bossfill"></div><div id="youmark"></div></div></div></div>
   <div id="right"><div class="row"><button class="icon" id="hudTweak" aria-label="Tweaks"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="icon" id="pauseBtn" aria-label="Pause"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div><ol id="board"></ol></div>
   <div id="power"></div>
@@ -122,9 +126,8 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
   <div class="top"><div><button class="icon" id="tweakBtn" aria-label="Tweaks"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="icon" id="soundBtn" aria-label="Sound settings"><svg class="i" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg></button></div><div><span class="pill"><i class="coin"></i><span id="bank">0</span></span><button class="sun" id="shopBtn">Shop</button></div></div>
   <div class="logo"><h1>Vipera <span>3D</span></h1></div>
   <div class="play">
-    <div class="arena"><button class="icon" id="prev" aria-label="Previous arena"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div><b id="arenaN"></b><small id="arenaT"></small></div><button class="icon" id="next" aria-label="Next arena"><svg class="i" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
-    <button class="big" id="play">Tap to play</button>
-    <button class="day" id="dailyBtn">Dailies</button>
+    <button class="big" id="play">Snake Worlds</button>
+    <button class="big" id="dailyBtn">Daily Games</button>
   </div>
 </div>
 
@@ -135,23 +138,29 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 <div id="result" class="sheet hide"><div class="card"><h2 id="resT"></h2><p id="resP"></p><div class="nums" id="resN"></div><div id="earn"></div>
   <button class="big" id="again">Play again</button><div class="row"><button class="sun" id="resShop">Shop</button><button id="resMenu">Menu</button></div></div></div>
 
-<div id="shop" class="sheet hide"><div class="card shop"><header><h2>Shop</h2><span class="pill"><i class="coin"></i><span id="shopBank"></span></span><button class="icon" id="shopX" aria-label="Close shop"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-  <h3>Upgrades</h3><div class="up" id="ups"></div><h3>Skins</h3><div class="skins" id="skins"></div></div></div>
+<div id="levels" class="sheet hide"><div class="card shop"><header><h2>Snake Worlds</h2><button class="icon" id="levelsX" aria-label="Close levels"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <p id="levelsP"></p><div id="worlds"></div></div></div>
+
+<div id="shop" class="sheet hide"><div class="card shop"><header><h2>Shop</h2><span class="pill"><i class="coin"></i><span id="shopBank"></span></span><span class="pill"><i class="scale"></i><span id="shopScales"></span></span><button class="icon" id="shopX" aria-label="Close shop"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <h3>Upgrades</h3><div class="up" id="ups"></div><h3>Skins</h3><div class="skins" id="skins"></div><h3>Food</h3><p>A new look for every bite. They all count the same.</p><div class="skins" id="foodShop"></div>
+  <h3>Scale rewards</h3><p>Only for scales, which you earn in Daily Games.</p><div class="skins" id="scaleSkins"></div><div class="up" id="perks"></div></div></div>
 
 <aside id="tweaks" class="hide" aria-label="Tweaks"><header><h2>Tweaks</h2><button class="icon" id="tweakX" aria-label="Close tweaks"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <section id="live"><div id="flow" class="chips two"></div>
     <h3>Drop a power-up</h3><p>Lands just ahead of you.</p><div id="drops" class="chips three"></div><button id="dropAll" class="wide">One of each</button>
-    <h3>Right now</h3><div class="chips three"><button id="less">−10 levels</button><button id="more">+10</button><button id="lots">+50</button></div><button id="toBoss" class="wide">Skip to the boss</button></section>
+    <h3>Right now</h3><div class="chips three"><button id="less">−10 size</button><button id="more">+10</button><button id="lots">+50</button></div><button id="toBoss" class="wide">Skip to the boss</button></section>
   <p id="tweakTip">Open this during a round, too, to drop power-ups and change things as you play.</p>
   <h3>Shop upgrades</h3><p>Try any level without buying it. Changing these, or anything above, makes it a test round, which doesn't save coins or progress.</p><div id="boost" class="chips"></div><div id="stats"></div><div id="safe" class="chips two"></div>
   <details><summary>Snake to try</summary><div id="loaner" class="chips"></div></details>
-  <details><summary>Try an arena</summary><p>Starts a test round.</p><div id="grid"></div></details>
+  <details><summary>Try a level</summary><p>Starts a test round.</p><div id="grid"></div></details>
+  <details><summary>Pretend to have reached</summary><p>Shows what opens when: levels, skins and daily games. It lasts until you close the game and changes nothing you have earned.</p><div id="reach" class="chips"></div></details>
+  <button id="tweakSend" class="wide">Send my tweaks</button><textarea id="tweakText" class="code hide" readonly aria-label="My tweaks"></textarea>
   <p class="note">Sliders below stay set for every round. Changed ones are marked.</p>
   <details><summary>Steering and camera</summary><div id="steer"></div></details>
   <details><summary>Power-ups</summary><div id="power2"></div></details>
-  <details><summary>Food</summary><div id="foods" class="chips"></div><div id="food"></div></details>
+  <details><summary>Food</summary><div id="food"></div></details>
   <details><summary>Snake size</summary><div id="body"></div></details>
-  <details><summary>Rivals, boss and rounds</summary><p>Values between arena 1 and 15 are blended.</p><div id="sliders"></div></details>
+  <details><summary>Rivals, boss and rounds</summary><p>Values between level 1 and 45 are blended.</p><div id="sliders"></div></details>
   <button id="tweakReset" class="wide">Reset everything to normal</button></aside>
 
 <div id="daily" class="hide"><canvas></canvas>

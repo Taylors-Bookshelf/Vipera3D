@@ -27,7 +27,7 @@ export function steer(m, s, want, rampOk) {
       const p = along(s.p, d, probes[i]), w = [6, 3, 1.2][i];
       for (const h of hazards) if (arc(p, h) < h[3]) { c += w; break; }
       for (const o of m.terrain) {
-        const l = local(o, p); if (!l) continue;
+        if (s.level >= o.smash) continue; const l = local(o, p); if (!l) continue;
         if (o.type === 'circle') { if (Math.hypot(...l) < o.rad + s.r + 0.2) c += w; }
         else if (Math.abs(l[0]) < o.hx + s.r && Math.abs(l[1]) < o.hy + s.r) {
           if (o.type === 'ramp' && (s.ramp || (dot(d, o.u) > 0.75 && Math.abs(l[1]) < o.hy - s.r * 0.5))) { if (!rampOk && !s.ramp) c += w * 0.3; } else c += w;
@@ -125,7 +125,7 @@ export function think(m, s, dt) {
 
 // The boss stalks, winds up, then charges in a nearly straight line, which leaves its tail open.
 export function thinkBoss(m, s, dt) {
-  const b = s.brain, me = m.player, d = arc(me.p, s.p), k = (m.arena - 1) / 14;
+  const b = s.brain, me = m.player, d = arc(me.p, s.p), k = m.k;
   b.t -= dt;
   if (b.state === 'stalk' && b.t <= 0 && d < 24 && d > 8 + s.r + me.r && dot(s.h, tangent(me.p, s.p)) > 0.6 && me.alt < 2) { b.state = 'windup'; b.t = lerp(1.25, 0.95, k); m.emit('windup', { s }); }
   else if (b.state === 'windup' && b.t <= 0) { b.state = 'charge'; b.t = lerp(0.95, 1.25, k); m.emit('charge', { s }); }

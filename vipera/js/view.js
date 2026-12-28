@@ -55,25 +55,28 @@ export class View {
     this.pull = new T.Mesh(flat, glowMat(POWER_COLOR.magnet, 'float d = length(vUv * 2.0 - 1.0), w = fract(d * 3.0 + uTime * 1.1); a = smoothstep(1.0, 0.8, d) * smoothstep(0.1, 0.35, d) * smoothstep(0.75, 1.0, w) * 0.42;')); this.pull.renderOrder = 2; sc.add(this.pull);
     this.rings = Array.from({ length: 10 }, () => { const m = new T.Mesh(flat, glowMat('#ffffff', 'float d = length(vUv * 2.0 - 1.0); a = smoothstep(1.0, 0.9, d) * smoothstep(0.55, 0.9, d);')); m.visible = false; m.renderOrder = 2; m.userData.t = 9; sc.add(m); return m; });
     this.halo = new T.Mesh(flat, glowMat('#ffffff', 'float d = length(vUv * 2.0 - 1.0); a = (1.0 - smoothstep(0.0, 1.0, d)) * 0.34;')); this.halo.renderOrder = 2; sc.add(this.halo);
-    this.meshes = new Map(); this.props = []; this.turning = []; this.arena = 0; this.foodLook = null; this.powerMesh = []; this.shake = 0; this.slow = 0; this.frames = 0; this.pan = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.meshes = new Map(); this.props = []; this.turning = []; this.arena = 0; this.foodLook = 'bugs'; this.powerMesh = []; this.shake = 0; this.slow = 0; this.frames = 0; this.pan = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   resize(w, h) { this.w = w; this.h = h; this.aspect = w / h; this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.cam.aspect = this.aspect; this.cam.updateProjectionMatrix(); this.glow.material.uniforms.uPx.value = h * this.ratio / (2 * Math.tan(C.FOV * Math.PI / 360)); }
   // Slide the picture so the snake stays in the middle of whatever a side panel leaves uncovered (pixels).
   shift(x, y) { if (x || y) this.cam.setViewOffset(this.w, this.h, x, y, this.w, this.h); else this.cam.clearViewOffset(); }
-  // Swap the planet, sky, light and food for another arena's, and free the old one.
+  // Swap the planet, sky, light and food for another world's, and free the old one. The same world with other obstacles keeps its planet.
   // keepOff: more places small ground clutter should stay clear of (the Run's track).
   setWorld(arena, terrain, keepOff = []) {
-    if (this.arena === arena) return; const t = THEMES[arena], old = this.world, g = this.world = new T.Group();
-    if (old) { this.scene.remove(old); const seen = new Set(), drop = x => { if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); } }; old.traverse(o => { drop(o.geometry); if (o.material) { drop(o.material.map); drop(o.material.userData?.lit); drop(o.material); } if (o.isInstancedMesh) o.dispose(); }); }
-    this.arena = arena; const w = props(arena, terrain); this.props = w.meshes; this.turning = w.turning; this.sky = panorama(arena, this.lite); g.add(planet(arena, this.lite), this.sky, ...w.meshes, w.ground, clutter(arena, [...terrain, ...keepOff], this.lite ? 0.5 : 1)); this.scene.add(g);
+    if (this.arena === arena && this.land === terrain) { this.near.mend(); return; } const t = THEMES[arena], same = this.arena === arena; this.land = terrain;
+    const free = old => { if (!old) return; this.scene.remove(old); const seen = new Set(), drop = x => { if (x && !seen.has(x)) { seen.add(x); x.dispose?.(); } }; old.traverse(o => { drop(o.geometry); if (o.material) { drop(o.material.map); drop(o.material.userData?.lit); drop(o.material); } if (o.isInstancedMesh) o.dispose(); }); };
+    free(this.scape); const w = this.near = props(arena, terrain), g = this.scape = new T.Group(); this.props = w.meshes; this.turning = w.turning; g.add(...w.meshes, w.ground, clutter(arena, [...terrain, ...keepOff], this.lite ? 0.5 : 1)); this.scene.add(g); if (same) return;
+    free(this.world); this.arena = arena; const far = this.world = new T.Group(); far.add(planet(arena, this.lite), panorama(arena, this.lite)); this.scene.add(far);
     const [sky, earth, k, sun, ks] = t.light; this.hemi.color.set(sky); this.hemi.groundColor.set(earth); this.hemi.intensity = k; this.sun.color.set(sun); this.sun.intensity = ks; this.gl.setClearColor(this.clear = t.clear); this.landing = t.air;
     this.palette = t.food.colors.map(col); this.setFood();
     const rand = seeded(77 + arena); this.motes = null; if (t.motes) { const [c, n, size, rise, high] = t.motes; this.motes = { c: col(c), size, rise, high, at: lattice(Math.round(n * (this.lite ? 0.6 : 1) * 2.4)).map(p => [norm(p.map(x => x + (rand() - 0.5) * 0.25)), rand() * 100, 0.6 + rand() * 0.8]) }; }
   }
-  setFood(look = this.foodLook) { this.foodLook = look; const [a, b, c] = foodShape(look || THEMES[this.arena].food.look); for (const f of [this.food, this.drops]) { f.tint.geometry = a; f.own.geometry = b || this.empty; f.edge.geometry = c; f.own.visible = !!b; } }
+  // A snake flattened an obstacle: hide it.
+  smash(o) { const i = this.land.indexOf(o); if (i >= 0) this.near.clear(i); }
+  setFood(look = this.foodLook) { this.foodLook = look; const [a, b, c] = foodShape(look); for (const f of [this.food, this.drops]) { f.tint.geometry = a; f.own.geometry = b || this.empty; f.edge.geometry = c; f.own.visible = !!b; } }
   setMatch(m) {
     for (const x of this.meshes.values()) { this.scene.remove(x.group); x.dispose(); } this.meshes.clear(); this.puffs.length = 0; for (const r of this.rings) r.visible = false;
-    this.setWorld(m.arena, m.terrain);
+    this.setWorld(m.arena, m.land);
     this.powerMesh.forEach(p => this.scene.remove(p));
     // Each power-up is a beacon: a big turning icon, rings pulsing out over the ground, and a shaft of light up into space.
     const stand = this.stand ||= new Kit().add(lathe([[0, 0], [1.5, 0], [1.5, 0.16], [1.25, 0.3], [0, 0.3]].reverse()), '#2a3346', { gloss: 0.8 }).add(new T.TorusGeometry(1.36, 0.12, 8, 32), '#ffffff', { at: [0, 0.26, 0], rot: [Math.PI / 2, 0, 0], glow: 1 }).build(), shaft = this.column ||= new T.CylinderGeometry(2.6, 0.95, 1, 28, 12, true);
@@ -106,8 +109,7 @@ export class View {
     if (this.shake > 0 && this.calm) this.shake = 0; if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.2); const a = this.shake * this.shake * d * 0.02 * C.TUNE.shake; cam.position.add(v3([rnd(-a, a), rnd(-a, a), rnd(-a, a)])); }
     const ex = C.viewExtents(Math.round(this.level), this.aspect), reach = this.zoom > 1.05 ? 130 : Math.hypot(Math.max(ex.up, ex.down), ex.side) + 6, cosR = Math.cos(Math.min(reach + 9, 188) / R), right = cross(U, P);
     const sp = Math.min(reach, 62), sun = this.sun; sun.target.position.set(...P.map(x => x * R)); sun.position.set(...[0, 1, 2].map(k => P[k] * (R + 70) + U[k] * 34 - right[k] * 40)); const sh = sun.shadow.camera; if (Math.abs(sh.right - sp) > 2) { sh.left = sh.bottom = -sp; sh.right = sh.top = sp; sh.near = 5; sh.far = 170; sh.updateProjectionMatrix(); }
-    for (const g of this.props) g.visible = dot(g.userData.c, P) > cosR;
-    for (const x of this.sky.userData.drift) { x.rotation.x += x.userData.w * dt; x.rotation.y += x.userData.w * dt * 0.7; }
+    for (const g of this.props) g.visible = !g.userData.gone && dot(g.userData.c, P) > cosR;
     for (const x of this.turning) if (x.parent.visible) x.rotation[x.userData.axis] += x.userData.speed * dt;
     // Snakes
     for (const sn of m.snakes) if (!this.meshes.has(sn)) { const x = new SnakeMesh(sn); this.meshes.set(sn, x); this.scene.add(x.group); }
@@ -135,7 +137,8 @@ export class View {
       const beat = 1 + 0.09 * Math.sin(time * 5 + i); g.userData.u.uCam.value = d; place(g, w.p, tangent(right, w.p)); ic.quaternion.copy(g.quaternion).invert().multiply(cam.quaternion).multiply(turnP.setFromAxisAngle(Y, Math.sin(time * 1.8 + i) * 0.5));   // always faces you, rocking a little
       ic.position.y = 2.1 + Math.sin(time * 2.6 + i) * 0.2; ic.scale.setScalar(1.3 * beat); const k = POWER_SIZE * C.TUNE.beacon * bigger * clamp((m.clock - w.born) * 4, 0.01, 1); g.scale.setScalar(k); light.scale.set(1, 58 / k, 1); light.position.y = 29 / k + 0.3;
       if (close) { const tint = g.userData.u.uC.value, y = R + 2.2 * k; shine(w.p[0] * y, w.p[1] * y, w.p[2] * y, tint, 11 * k * beat, 0.5); } });
-    // Sparks behind anyone boosting, then all loose particles
+    // Sparks behind anyone boosting and glitter behind a player with the stardust perk, then all loose particles
+    if (this.trail && me.alive && this.shown === 'play' && rnd() < dt * 26) { const at = me.at(rnd(me.len * 0.6, me.len)); this.spark(norm(along([at[0], at[1], at[2]], spin(anyTangent(at), at, rnd(6.283)), me.r * 0.7)), at[3] + me.r, ['#fff3b0', '#ffc8f0', '#b8ecff', '#ffffff'][rnd(4) | 0]); }
     for (const sn of m.snakes) if (sn.alive && (sn.power.speed > 0 || (sn.boss && sn.brain.state === 'charge')) && dot(sn.p, P) > cosR && rnd() < dt * 40) { const at = sn.at(rnd(sn.r * 2, sn.len)); this.spark(norm(along([at[0], at[1], at[2]], spin(anyTangent(at), at, rnd(6.283)), sn.r * 0.8)), at[3] + sn.r, sn.boss ? '#ff6a3a' : '#ffe27a'); }
     let np = 0; this.puffs = this.puffs.filter(p => (p.t += dt) < p.life); for (const p of this.puffs) { p.v.addScaledVector(p.n, -22 * dt); p.p.addScaledVector(p.v, dt); const k = 1 - p.t / p.life; mt.compose(p.p, q.identity(), sc.setScalar(p.s * k)); this.puff.setMatrixAt(np, mt); this.puff.setColorAt(np++, p.c); if (p.glow) shine(p.p.x, p.p.y, p.p.z, p.c, p.s * 9 * k, 0.5); } this.puff.count = np; this.puff.instanceMatrix.needsUpdate = true; this.puff.instanceColor.needsUpdate = true;
     this.glow.geometry.setDrawRange(0, ng); for (const k in G) G[k].needsUpdate = true;
@@ -155,10 +158,19 @@ export class View {
     for (let i = 0; i < 90; i++) { const a = Math.sin(i / 90 * 7.6 - 0.35) * 1.05; sn.h = tangent([Math.cos(a), 0, Math.sin(a)], sn.p); sn.p = norm(along(sn.p, sn.h, 0.125)); sn.acc += 0.125; if (sn.acc >= 0.5) { sn.acc -= 0.5; sn.deposit(sn.p, 0); } }
     sn.id = 1; const x = new SnakeMesh(sn); x.update(1, 0.4, sn.p, 50, null); st.s.add(x.group);
     const mid = v3(norm([0, 0.25, 0.5, 0.75, 1].reduce((a, f) => a.map((v, k) => v + sn.at(sn.len * f)[k]), [0, 0, 0])), R + 0.75).add(new T.Vector3(0.35, 0, -0.1)); st.cam.position.copy(mid).add(new T.Vector3(0.6, 11.6, 6)); st.cam.up.set(0, 1, 0); st.cam.lookAt(mid);
+    const c = this.shoot(st); st.s.remove(x.group); x.dispose(); cache.set(skin.id, c); return c;
+  }
+  // Three pieces of a kind of food, for the shop
+  foodPortrait(look) {
+    const cache = this.foodPics ||= new Map(); if (cache.has(look)) return cache.get(look); this.portrait(C.SKINS[0]); const st = this.studio, g = new T.Group(), [a, b, e] = foodShape(look), own = partMaterial({ rim: '#ffffff', rimAmount: 0.3 }), dark = new T.MeshBasicMaterial({ color: '#0b1230', side: T.BackSide });
+    [['#ff5a6a', -2.5, 0.2, 0.5], ['#ffd23a', 0, 0, 0], ['#5ab8ff', 2.5, 0.2, -0.5]].forEach(([color, x, z, r]) => { const tint = partMaterial({ rim: '#ffffff', rimAmount: 0.5 }); tint.color.set(color); for (const [geo, mat, k] of [[a, tint, 1], [b, own, 1], [e, dark, 1.14]]) if (geo) { const m = new T.Mesh(geo, mat); m.position.set(x, 0, z); m.rotation.y = r; m.scale.setScalar(k); g.add(m); } });
+    st.s.add(g); st.cam.position.set(0, 13, 8.5); st.cam.up.set(0, 1, 0); st.cam.lookAt(0, 0, 0); const c = this.shoot(st); st.s.remove(g); g.traverse(o => o.material?.dispose()); cache.set(look, c); return c;
+  }
+  shoot(st) {
     const w = Math.min(420, this.w), h = w / 2, gl = this.gl, c = document.createElement('canvas'), k = this.ratio; c.width = w * k; c.height = h * k;
     gl.setClearColor('#d3efee'); gl.setScissorTest(true); gl.setScissor(0, 0, w, h); gl.setViewport(0, 0, w, h); gl.clear(); gl.render(st.s, st.cam);
     c.getContext('2d').drawImage(gl.domElement, 0, gl.domElement.height - h * k, w * k, h * k, 0, 0, c.width, c.height);
-    gl.setScissorTest(false); gl.setViewport(0, 0, this.w, this.h); gl.setClearColor(this.clear); st.s.remove(x.group); x.dispose(); cache.set(skin.id, c); return c;
+    gl.setScissorTest(false); gl.setViewport(0, 0, this.w, this.h); gl.setClearColor(this.clear); return c;
   }
   adapt(dt) {                                              // slow device: drop resolution, then shadows
     if (dt > 0.25) return; this.slow = lerp(this.slow || dt, dt, 0.03); if (++this.frames < 90 || this.slow < 1 / 42) return;

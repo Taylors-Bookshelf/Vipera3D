@@ -1,14 +1,16 @@
-// Makes the puzzle dailies and writes vipera/js/dailydata.js.   node tools/make-dailies.mjs coil|burrow|maze [days]  →  part file
-//                                                             node tools/make-dailies.mjs join                       →  dailydata.js
-import fs from 'fs'; import { seeded } from '../vipera/js/sim.js'; import { beside, coil, burrow, maze } from '../vipera/js/puzzles.js';
-const [kind, n = 10] = process.argv.slice(2), days = +n, here = new URL('.', import.meta.url).pathname.replaceAll('%20', ' '), part = k => here + 'part-' + k + '.json', out = [], t0 = Date.now();
-const at = i => days > 1 ? i / (days - 1) : 0, range = k => [...Array(k).keys()], pick = (r, a) => a[Math.floor(r() * a.length)];
+// Makes the bank of dailies in vipera/js/bank.js: 104 weeks, each running from an easy Monday to a tough Sunday.
+// Every puzzle is solved here before it's kept, and solved again, by separate code, in tests/dailies.mjs.
+//   node tools/make-dailies.mjs coil <weekday 0-6> <seconds> <folder>      one difficulty of Coil
+//   node tools/make-dailies.mjs burrow|maze <part 1-8> <seconds> <folder>  a pile of candidates
+//   node tools/make-dailies.mjs join <folder>                              sorts everything into weeks and writes bank.js
+import fs from 'fs'; import { seeded } from '../vipera/js/sim.js'; import { beside, burrow, maze } from '../vipera/js/puzzles.js'; import { WEEKS, write } from '../vipera/js/dailydata.js';
+const [kind, a1, a2, a3] = process.argv.slice(2), dir = kind === 'join' ? a1 : a3, t0 = Date.now(), late = () => Date.now() - t0 > a2 * 1000;
+const range = k => [...Array(k).keys()], pick = (r, a) => a[Math.floor(r() * a.length)], keep = (name, all) => { fs.writeFileSync(`${dir}/${name}.json`, JSON.stringify(all)); console.log(name, all.length, 'in', Math.round((Date.now() - t0) / 1000), 's'); };
 
 if (kind === 'coil') {
-  const SIZE = [[5, 5, 1], [5, 6, 2], [6, 6, 2], [6, 6, 3], [6, 7, 2], [6, 7, 3], [6, 7, 4], [7, 7, 3], [7, 7, 4], [7, 8, 4]];
-  for (let i = 0; i < days; i++) {
-    const [w, h, rocksN] = SIZE[Math.min(9, Math.round(at(i) * 9))], N = w * h, found = [];
-    for (let seed = 1 + i * 5000; seed < i * 5000 + 5000 && found.length < 6 && Date.now() - t0 < (i + 1) * 6000; seed++) {
+  const SIZES = [[[5, 5, 1], [5, 6, 2]], [[5, 6, 2], [6, 6, 2]], [[6, 6, 2], [6, 6, 3]], [[6, 6, 3], [6, 7, 2]], [[6, 7, 3], [6, 7, 4]], [[6, 7, 2], [7, 7, 3]], [[7, 7, 4], [7, 8, 4]]][+a1], all = [];
+  for (let seed = 1 + a1 * 1e6; !late() && all.length < WEEKS * 1.5; seed++) {
+      const [w, h, rocksN] = SIZES[seed % 2], N = w * h;
       const r = seeded(seed * 77), rocks = new Set(); while (rocks.size < rocksN) rocks.add(Math.floor(r() * N));
       const g = { w, h }, free = N - rocks.size, near = range(N).map(c => rocks.has(c) ? [] : [0, 1, 2, 3].map(d => beside(g, c, d)).filter(x => x >= 0 && !rocks.has(x)));
       let path = null;
@@ -24,28 +26,24 @@ if (kind === 'coil') {
       const marks = [0, free - 1]; let n = 0;
       for (let k = 0; k < 9; k++) { n = count(marks.map(j => path[j])); if (n === 1) break; let gap = 0, g = 0; for (let j = 1; j < marks.length; j++) if (marks[j] - marks[j - 1] > gap) { gap = marks[j] - marks[j - 1]; g = j; } marks.splice(g, 0, marks[g - 1] + Math.round(gap * (0.35 + 0.3 * r()))); }
       if (n !== 1 || marks.length < 5 || marks.length > 9) continue;
-      found.push({ work, seed, p: { w, h, rocks: [...rocks].sort((a, b) => a - b), eggs: marks.map(j => path[j]), sol: path } });
-    }
-    found.sort((a, b) => a.work - b.work); const f = found[Math.min(found.length - 1, Math.round(at(i) * (found.length - 1)))]; if (!f) { console.log('coil day', i + 1, 'NOTHING FOUND'); continue; }
-    out.push(f.p); console.log('coil day', i + 1, w + 'x' + h, 'rocks', rocksN, 'eggs', f.p.eggs.length, 'search', f.work, 'from', found.length);
+      all.push({ score: work, p: { w, h, rocks: [...rocks].sort((a, b) => a - b), eggs: marks.map(j => path[j]), sol: path } });
   }
+  keep('coil-' + a1, all);
 }
 if (kind === 'burrow') {
-  // Many candidates over a few sizes, then a rising line through them by number of moves.
   const all = [];
-  for (let seed = 1; Date.now() - t0 < 45000 && seed < 60000; seed++) {
+  for (let seed = a1 * 1e6; !late(); seed++) {
     const r = seeded(seed * 131), [w, h, eggN, wallN] = pick(r, [[5, 6, 3, 7], [6, 6, 3, 9], [6, 7, 4, 11], [6, 8, 4, 13], [6, 8, 5, 12], [6, 8, 4, 15]]), N = w * h, g = { w, h }, walls = new Set(); while (walls.size < wallN + Math.floor(r() * 3)) walls.add(Math.floor(r() * N));
     const free = range(N).filter(c => !walls.has(c)), on = c => [0, 1, 2, 3].map(d => beside(g, c, d)).filter(x => x >= 0 && !walls.has(x)), seen = new Set([free[0]]), st = [free[0]]; while (st.length) for (const x of on(st.pop())) if (!seen.has(x)) { seen.add(x); st.push(x); } if (seen.size !== free.length) continue;
     const snake = [pick(r, free)]; for (let i = 0; i < 2; i++) { const o = on(snake[snake.length - 1]).filter(x => !snake.includes(x)); if (!o.length) break; snake.push(pick(r, o)); } if (snake.length < 3) continue;
     const s = new Set(snake); while (s.size < 4 + eggN) s.add(pick(r, free)); const rest = [...s].slice(3), p = { w, h, walls: [...walls].sort((a, b) => a - b), snake, eggs: rest.slice(0, eggN), exit: rest[eggN] }, a = burrow.solve(p, undefined, 60000);
-    if (a && a.path.length >= 12 && a.seen > 60) all.push({ seed, par: a.path.length, dead: a.dead, seen: a.seen, score: a.path.length + Math.min(14, a.dead / a.seen * 90), p: { ...p, sol: a.path } });
+    if (a && a.path.length >= 10 && a.seen > 50) all.push({ score: a.path.length + Math.min(14, a.dead / a.seen * 90), p: { ...p, sol: a.path } });
   }
-  const used = new Set(); for (let i = 0; i < days; i++) { const want = 15 + at(i) * 31, big = at(i) < 0.35 ? 0 : 1, f = all.filter(x => !used.has(x.seed) && (big ? x.p.h > 6 : x.p.h <= 7)).sort((a, b) => Math.abs(a.score - want) - Math.abs(b.score - want))[0]; used.add(f.seed); out.push(f.p); console.log('burrow day', i + 1, f.p.w + 'x' + f.p.h, 'moves', f.par, 'eggs', f.p.eggs.length, 'positions', f.seen, 'dead ends', f.dead); }
-  console.log('from', all.length);
+  keep('burrow-' + a1, all);
 }
 if (kind === 'maze') {
   const all = [];
-  for (let seed = 1; Date.now() - t0 < 40000 && seed < 9000; seed++) {
+  for (let seed = a1 * 1e6; !late(); seed++) {
     const r = seeded(seed * 997), [w, h, eggN] = pick(r, [[5, 7, 2], [6, 8, 3], [7, 9, 3], [7, 10, 3], [8, 10, 4]]), N = w * h, g = { w, h }, open = Array(N).fill(0), cut = (a, d) => { open[a] |= 1 << d; open[beside(g, a, d)] |= 1 << (d + 2) % 4; }, exit = w >> 1, start = (h - 1) * w + (w >> 1);
     const st = [start], u = new Set([start, exit]); while (st.length) { const k = st[st.length - 1], o = [0, 1, 2, 3].filter(d => beside(g, k, d) >= 0 && !u.has(beside(g, k, d))); if (!o.length) { st.pop(); continue; } const d = pick(r, o), x = beside(g, k, d); cut(k, d); u.add(x); st.push(x); }
     const deg = c => [0, 1, 2, 3].filter(d => open[c] >> d & 1).length; for (let k = 0; k < N; k++) if (k !== exit && deg(k) < 2) { const o = [0, 1, 2, 3].filter(d => { const x = beside(g, k, d); return x >= 0 && x !== exit && !(open[k] >> d & 1); }); if (o.length) cut(k, pick(r, o)); }
@@ -53,13 +51,17 @@ if (kind === 'maze') {
     if (range(N).some(k => k !== exit && [0, 1, 2, 3].filter(d => open[k] >> d & 1 && beside(g, k, d) !== exit).length < 2)) continue;     // never a dead end, even while the gate is shut
     const eggs = []; for (let t = 0; t < 400 && eggs.length < eggN; t++) { const e = Math.floor(r() * N); if (e !== start && e !== exit && e !== exit + w && eggs.every(x => Math.abs(x % w - e % w) + Math.abs(Math.floor(x / w) - Math.floor(e / w)) > 2)) eggs.push(e); } if (eggs.length < eggN) continue;
     const p = { w, h, open, start, exit, eggs }, a = maze.solve(p), b = maze.solve(p, undefined, undefined, undefined, true); if (!a || !b || a.turns < 5) continue;
-    all.push({ seed, a, b, p: { ...p, par: a.turns, sol: a.cells } });
+    if (b.turns - a.turns < 1) continue;                     // the shortest way shouldn't also be the obvious one
+    all.push({ score: b.steps, p });
   }
-  const used = new Set(); for (let i = 0; i < days; i++) { const want = 7 + at(i) * 14, rows = [7, 8, 8, 9, 9, 9, 10, 10, 10, 10][Math.min(9, Math.round(at(i) * 9))], f = all.filter(x => !used.has(x.seed) && x.p.h === rows && x.b.turns - x.a.turns >= (i ? 2 : 0)).sort((a, b) => Math.abs(a.a.turns - want) * 3 - (a.b.turns - a.a.turns) - Math.abs(b.a.turns - want) * 3 + (b.b.turns - b.a.turns))[0]; used.add(f.seed); out.push(f.p); console.log('maze day', i + 1, f.p.w + 'x' + f.p.h, 'fewest turns', f.a.turns, 'shortest way takes', f.b.turns, 'turns'); }
-  console.log('from', all.length);
+  keep('maze-' + a1, all);
 }
 if (kind === 'join') {
-  const all = ['coil', 'burrow', 'maze'].map(k => [k, JSON.parse(fs.readFileSync(part(k)))]);
-  fs.writeFileSync(here + '../vipera/js/dailydata.js', '// Ready-made dailies, one per day in order. Made by tools/make-dailies.mjs, checked by tests/dailies.mjs. To pull a bad one,\n// swap its line for another. The Run needs no data: its track comes from the day number (run.js).\n' + all.map(([k, a]) => 'export const ' + k.toUpperCase() + ' = [\n' + a.map(p => '  ' + JSON.stringify(p).replace(/"(\w+)":/g, '$1:') + ',\n').join('') + '];\n').join(''));
-} else fs.writeFileSync(part(kind), JSON.stringify(out));
-console.log(kind, 'took', Date.now() - t0, 'ms');
+  const load = k => fs.readdirSync(dir).filter(f => f.startsWith(k + '-')).sort().flatMap(f => JSON.parse(fs.readFileSync(`${dir}/${f}`)).map(x => ({ ...x, day: +f.match(/\d/)[0] }))), r = seeded(2027), days = WEEKS * 7;
+  const mixed = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, weeks = bands => range(days).map(i => bands[i % 7][Math.floor(i / 7)].p);
+  const coil = range(7).map(d => { const a = load('coil').filter(x => x.day === d); if (a.length < WEEKS) throw Error(`coil ${d}: only ${a.length}`); return mixed(a.sort((x, y) => x.score - y.score).slice(-WEEKS)); });
+  // Piles are sorted by difficulty and cut into seven bands, leaving the very easiest and hardest out.
+  const banded = k => { const a = load(k).sort((x, y) => x.score - y.score), n = Math.floor(a.length * 0.94 / 7), from = Math.floor(a.length * 0.03); if (n < WEEKS) throw Error(`${k}: only ${a.length}`); return range(7).map(d => { const b = mixed(a.slice(from + d * n, from + (d + 1) * n)).slice(0, WEEKS); console.log(k, 'weekday', d + 1, 'difficulty', Math.round(Math.min(...b.map(x => x.score))), 'to', Math.round(Math.max(...b.map(x => x.score)))); return b; }); };
+  const all = { COIL: weeks(coil), BURROW: weeks(banded('burrow')), MAZE: weeks(banded('maze')) };
+  fs.writeFileSync(new URL('../vipera/js/bank.js', import.meta.url), '// ' + days + ' days of Coil, Burrow and Maze, packed one per line. Made by tools/make-dailies.mjs, read by dailydata.js, proven by tests/dailies.mjs.\n' + Object.entries(all).map(([k, a]) => `export const ${k} = \`\n${a.map(p => write[k.toLowerCase()](p)).join('\n')}\`;\n`).join(''));
+}

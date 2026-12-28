@@ -25,9 +25,9 @@ export function seeded(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t
 // --- Terrain -------------------------------------------------------------------------------
 // Solids: circle (rad) or box (hx, hy). Ramps rise along +x from 0 to h. All have a local frame u, v at c.
 const terrains = new Map();
-export function buildTerrain(arena = 1) {
-  if (terrains.has(arena)) return terrains.get(arena);
-  const rand = seeded(6 + arena), list = [], sites = lattice(64).map(s => norm(s.map(x => x + (rand() - 0.5) * 0.09))), kinds = Array(64).fill(null);
+export function buildTerrain(arena = 1, turn = 0) {              // turn 0-2: each of a world's three levels has its own layout
+  const id = arena + '.' + turn; if (terrains.has(id)) return terrains.get(id);
+  const rand = seeded(6 + arena + turn * 100), list = [], sites = lattice(64).map(s => norm(s.map(x => x + (rand() - 0.5) * 0.09))), kinds = Array(64).fill(null);
   // Ramps first, each one as far as possible from all the others.
   for (let n = 0; n < C.RAMPS; n++) {
     let best = -1, i = 0; if (!n) i = Math.floor(rand() * 64);
@@ -41,7 +41,7 @@ export function buildTerrain(arena = 1) {
     const add = (o, x = 0, y = 0, turn = 0) => {
       const p = norm([0, 1, 2].map(k => c[k] + (u[k] * x + v[k] * y) / R)), uu = spin(tangent(u, p), p, turn);
       const size = o.type === 'circle' ? o.rad : Math.hypot(o.hx, o.hy);
-      list.push({ ...o, seed: Math.floor(rand() * 1e6), c: p, u: uu, v: cross(p, uu), size, near: Math.cos((size + 6) / R) });
+      list.push({ ...o, smash: C.smashAt(o), seed: Math.floor(rand() * 1e6), c: p, u: uu, v: cross(p, uu), size, near: Math.cos((size + 6) / R) });
     };
     const post = (look, rad, h, x, y) => add({ type: 'circle', look, rad, h }, x, y), block = (look, hx, hy, h, x, y, turn) => add({ type: 'box', look, hx, hy, h }, x, y, turn);
     if (k === 'ramp') add({ type: 'ramp', hx: 7.5, hy: 3.8, h: 4.2 });
@@ -55,7 +55,7 @@ export function buildTerrain(arena = 1) {
     if (k === 'corner') { block('wall', 4.4, 0.9, 2.4, 0, -3.5); block('wall', 3.1, 0.9, 2.4, -3.5, 0.5, Math.PI / 2); }
     if (k === 'ring') for (let j = 0; j < 7; j++) if (j !== 3 && j !== 6) post('stone', 1.1 + rand() * 0.5, 1.8 + rand() * 0.9, Math.cos(j * 0.898) * 7.4, Math.sin(j * 0.898) * 7.4);
   });
-  terrains.set(arena, list); return list;
+  terrains.set(id, list); return list;
 }
 export function local(o, p) {
   const d = dot(p, o.c); if (d < o.near) return null;
@@ -69,7 +69,6 @@ export function clear(terrain, p, margin) {
   }
   return true;
 }
-const STEP_UP = 0.8;                                      // how tall a lip a snake can climb onto
 const rampHeight = (o, x) => o.h * clamp((x + o.hx) / (2 * o.hx), 0, 1);
 
 // --- Snake ---------------------------------------------------------------------------------
@@ -123,9 +122,9 @@ export class Snake {
 
 // --- Match ---------------------------------------------------------------------------------
 export class Match {
-  constructor({ arena = 1, tweaks = C.TUNE, upgrades = {}, skin = C.SKINS[0], aspect = 1.5, autoplay = false, terrain = null } = {}) {
-    this.arena = arena; this.upgrades = upgrades; this.diff = C.difficulty(arena, tweaks); this.aspect = aspect;
-    this.terrain = terrain || buildTerrain(arena); this.events = [];
+  constructor({ stage = 1, tweaks = C.TUNE, upgrades = {}, skin = C.SKINS[0], aspect = 1.5, autoplay = false, terrain = null } = {}) {
+    this.stage = stage; this.arena = C.worldOf(stage); this.k = (stage - 1) / (C.LEVELS - 1); this.upgrades = upgrades; this.diff = C.difficulty(stage, tweaks); this.aspect = aspect;
+    this.land = this.terrain = terrain || buildTerrain(this.arena, (stage - 1) % C.EACH); this.events = [];
     this.huntTime = C.TUNE.hunt; this.bossTime = C.TUNE.boss; this.phase = 'hunt'; this.time = this.huntTime; this.clock = 0; this.freeze = 0;
     this.snakes = []; this.items = []; this.powers = []; this.views = new Map(); this.boss = null; this.result = null; this.regrow = 0;
     const n = Math.round(this.diff.rivals) + 1, tilt = randomDir(), roll = rnd(6.283), names = [...C.NAMES].sort(() => rnd() - 0.5);
@@ -211,7 +210,7 @@ export class Match {
   }
   // Settings changed mid-round: bring every snake in line.
   retune() {
-    const old = this.diff, d = this.diff = C.difficulty(this.arena, C.TUNE); this.views.clear(); this.stock();
+    const old = this.diff, d = this.diff = C.difficulty(this.stage, C.TUNE); this.views.clear(); this.stock();
     for (const s of this.snakes) {
       if (s.boss) s.speedMul = this.bossSpeed(); else if (!s.player) { s.speedMul *= d.speed / old.speed; if (s.brain) s.brain.aggression = old.aggression ? s.brain.aggression * d.aggression / old.aggression : d.aggression; s.powerTime = C.TUNE.power; }
       s.resize();
@@ -223,7 +222,7 @@ export class Match {
     const s = this.player, more = C.startLevel(up) - C.startLevel(this.upgrades); this.upgrades = up;
     Object.assign(s, { speedMul: C.speedBonus(up), agile: C.turnBonus(up), reach: C.reachBonus(up), powerTime: C.powerTime(up) }); if (more) { s.level = Math.max(1, s.level + more); s.peak = Math.max(s.peak, s.level); s.resize(); }
   }
-  bossSpeed() { return lerp(0.88, 0.92, (this.arena - 1) / 14) * C.TUNE.bossSpeed; }
+  bossSpeed() { return lerp(0.88, 0.94, this.k) * C.TUNE.bossSpeed; }
 
   // --- Main step ---
   step(dt) {
@@ -262,18 +261,12 @@ export class Match {
   }
   finish(won, why) {
     const killed = why === 'killed', rank = this.ranking.indexOf(this.player) + 1 || this.ranking.length + 1;
-    const bounty = won ? C.bossBounty(this.arena, this.time, killed, this.bossTime) : 0;
+    const bounty = won ? C.bossBounty(this.stage, this.time, killed, this.bossTime) : 0;
     this.result = { won, why, rank, level: this.player.peak, loot: this.player.loot, kills: this.player.kills, killer: this.player.killer || null,
       bounty, coins: Math.round((this.player.loot + bounty) * C.coinBonus(this.upgrades)), time: this.phase === 'boss' ? this.bossTime - Math.max(0, this.time) : 0, leader: this.leader };
     this.emit(won ? 'victory' : 'defeat', {});
   }
-  // How big would the winner likely be if only 10% of the snakes had survived? The survivors
-  // would own the whole field's levels, and the winner the biggest share. Then scale by arena.
-  // (0.94 leaves out the crumbs grown around the player.)
-  bossLevel() {
-    const total = 0.94 * this.ranking.reduce((n, s) => n + s.level, 0), survivors = Math.max(1, Math.round((this.diff.rivals + 1) * 0.1));
-    return Math.max(12, Math.round(total * C.leaderShare(survivors) * this.diff.bossScale));
-  }
+  bossLevel() { return Math.max(2, Math.round(C.bossSize(this.stage) * C.TUNE.bossSize)); }      // fixed for each level, however big you are
   startBoss() {
     const me = this.player, level = this.bossLevel();
     for (const s of this.snakes) if (s !== me) { s.alive = false; this.emit('poof', { s }); }
@@ -312,18 +305,18 @@ export class Match {
     let ground = 0;
     for (const o of this.terrain) if (o.type === 'ramp') {
       const q = local(o, s.p); if (!q || Math.abs(q[0]) > o.hx || Math.abs(q[1]) > o.hy) continue;
-      const h = rampHeight(o, q[0]); if (s.alt >= h - STEP_UP) ground = h;
+      const h = rampHeight(o, q[0]); if (s.alt >= h - C.climbOf(s.r)) ground = h;
     }
     const drop = s.alt - ground;
     if (drop > 0.4 || (s.air && drop > 0)) {
       if (!s.air) { s.air = true; s.vz = 0; if (s.player) this.emit('leap', { s }); }
       s.vz -= 26 * dt; s.alt += s.vz * dt;
       if (s.alt <= ground) { s.alt = ground; s.air = false; this.emit('land', { s }); }
-    } else { s.alt = ground; s.vz = 0; s.air = false; }
+    } else { s.alt = Math.min(ground, s.alt + 15 * dt); s.vz = 0; s.air = false; }
     s.ramp = ground > 0.05 && !s.air;
   }
   solids(s) {
-    const rr = s.r * 0.85;
+    const rr = s.r * 0.85, climb = C.climbOf(s.r);
     for (const o of this.terrain) {
       const q = local(o, s.p); if (!q) continue;
       const [x, y] = q; let nx = 0, ny = 0, push = 0;
@@ -332,7 +325,7 @@ export class Match {
         const d = Math.hypot(x, y) || 0.01; push = o.rad + rr - d; nx = x / d; ny = y / d;
       } else {
         const ramp = o.type === 'ramp';
-        if (ramp ? s.alt >= rampHeight(o, x) - STEP_UP : s.alt >= o.h) continue;
+        if (ramp ? s.alt >= rampHeight(o, x) - climb : s.alt >= o.h) continue;
         const cx = clamp(x, -o.hx, o.hx), cy = clamp(y, -o.hy, o.hy), d = Math.hypot(x - cx, y - cy);
         if (d > 0) { push = rr - d; nx = (x - cx) / d; ny = (y - cy) / d; }
         else {                                            // centre got inside: leave by the nearest side
@@ -340,9 +333,11 @@ export class Match {
           if (ex < ey && !(ramp && x < 0)) { push = ex + rr; nx = Math.sign(x) || 1; } else { push = ey + rr; ny = Math.sign(y) || 1; }
         }
       }
-      if (push > 0) this.rebound(s, tangent([0, 1, 2].map(k => o.u[k] * nx + o.v[k] * ny), s.p), push, 'wall');
+      if (push > 0 && s.level >= o.smash) this.smash(o, s);
+      else if (push > 0) this.rebound(s, tangent([0, 1, 2].map(k => o.u[k] * nx + o.v[k] * ny), s.p), push, 'wall');
     }
   }
+  smash(o, s) { this.terrain = this.terrain.filter(x => x !== o); this.emit('smash', { s, o }); }      // gone for the rest of the round
   // Glancing contact slides along; anything squarer bounces you away.
   rebound(s, n, push, what) {
     this.shift(s, n, push + 0.01); n = tangent(n, s.p);
@@ -407,7 +402,7 @@ export class Match {
     const charging = a.brain.state === 'charge', lost = Math.min(b.level - 1, Math.max(1, Math.floor(b.level * C.TUNE.bossHit * (charging ? 1 : 0.5))));
     this.scatter(b, b.len * (1 - lost / b.level), lost, b.r + 0.6);
     b.level -= lost; b.resize(); b.hurt = 0.35; a.latch = true;
-    a.brain.state = 'tired'; a.brain.t = lerp(2.4, 1.4, (this.arena - 1) / 14); a.stun = 0;
+    a.brain.state = 'tired'; a.brain.t = lerp(2.4, 1.4, this.k); a.stun = 0;
     this.emit('bite', { a, b, lost, ram: true });
   }
   kill(a, b) {

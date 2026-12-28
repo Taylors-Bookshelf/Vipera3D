@@ -2,21 +2,23 @@
 import * as C from './config.js';
 import { Match, buildTerrain, along, cross, dot, tangent, arc } from './sim.js';
 import { View, POWER_COLOR } from './view.js';
-import { FOODS } from './themes.js';
 import { sfx, unlock, setSound, music, prepare, sound, rush } from './audio.js';
 import { dailies } from './daily.js';
-import { SCALES } from './release.js';
+import { UNLOCK } from './release.js';
 const num = n => n.toLocaleString('en-US');
 const $ = id => document.getElementById(id), show = (id, on = true) => $(id).classList.toggle('hide', !on);
 const text = (id, t) => { const e = $(id); if (e.textContent !== String(t)) e.textContent = t; };
 
 // --- Save ----------------------------------------------------------------------------------
-const KEY = 'vipera3d.save', fresh = { coins: 0, unlocked: 1, arena: 1, up: Object.fromEntries(Object.keys(C.UPGRADES).map(k => [k, 0])), owned: ['emerald'], skin: 'emerald', food: null, volume: 70, muted: false, music: 60, musicMuted: false, played: 0, tweaks: { ...C.TWEAKS }, tv: C.TWEAKS_VERSION };
+const KEY = 'vipera3d.save', fresh = { coins: 0, beat: 0, level: 1, up: Object.fromEntries(Object.keys(C.UPGRADES).map(k => [k, 0])), owned: ['emerald'], skin: 'emerald', food: 'bugs', foods: ['bugs'], perks: {}, volume: 70, muted: false, music: 60, musicMuted: false, played: 0, tweaks: { ...C.TWEAKS }, tv: C.TWEAKS_VERSION };
 let save = structuredClone(fresh);
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { ...save, ...s, up: { ...save.up, ...s.up }, tweaks: { ...save.tweaks, ...s.tweaks }, tv: C.TWEAKS_VERSION };
-  if (s && (s.tv || 1) < C.TWEAKS_VERSION) for (const k in C.OLD_TWEAKS) if (save.tweaks[k] === C.OLD_TWEAKS[k]) save.tweaks[k] = C.TWEAKS[k]; } catch { }
+  if (s && (s.tv || 1) < C.TWEAKS_VERSION) for (const k in C.OLD_TWEAKS) if (C.OLD_TWEAKS[k].includes(save.tweaks[k])) save.tweaks[k] = C.TWEAKS[k];
+  // Saves from before there were 45 levels: each of the 15 arenas counts as the three levels that replaced it. The food look used to be a tweak.
+  if (s && s.beat === undefined) { save.beat = (C.clamp(s.unlocked || 1, 1, 15) - 1) * C.EACH; save.level = save.beat + 1; save.food = 'bugs'; } } catch { }
 const T = C.TUNE; Object.assign(T, save.tweaks);              // the live numbers the whole game reads
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
+const reached = () => trial.reach || Math.min(C.LEVELS, save.beat + 1), worldName = n => C.ARENAS[C.worldOf(n) - 1], landOf = n => buildTerrain(C.worldOf(n), (n - 1) % C.EACH);
 const skin = () => C.SKINS.find(s => s.id === save.skin) || C.SKINS[0];
 
 // --- State ---------------------------------------------------------------------------------
@@ -27,30 +29,28 @@ addEventListener('resize', resize);
 
 // Building a planet takes a moment, so a curtain names it while it's put together. A planet already on show starts at once.
 let loading = 0;
-function travel(arena, f) {
-  if (view.arena === arena) return f(); if (loading) return; loading = 1; text('load', C.ARENAS[arena - 1] + '…'); show('load');
+function travel(stage, f) {
+  if (view.arena === C.worldOf(stage) && view.land === landOf(stage)) return f(); if (loading) return; loading = 1; text('load', worldName(stage) + '…'); show('load');
   setTimeout(() => { f(); view.update(match, 0.001, clock); loading = 0; show('load', false); prev = performance.now(); }, 60);
 }
-const trial = { skin: null, up: null, safe: false };       // the Tweaks panel's loaner snake: test rounds only, never saved
+const trial = { skin: null, up: null, safe: false, reach: 0 };       // the Tweaks panel's loaner snake: test rounds only, never saved
 // Trying something the shop or the rules don't give you turns the round you're in into a test round.
 function makeTest() { if (test || mode === 'menu') return; test = true; show('testing'); }
 const tune = back => music(mode !== 'menu' && match.phase === 'boss' && !match.result ? 'boss' : 'world', back);
-function start(arena, isTest = false) {
-  test = isTest; mode = 'play'; floats = []; stick = null; over = 0; lastTick = 0; hitstop = 0; hold = false;
-  match = new Match({ arena, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H });
+function start(stage, isTest = false) {
+  if (!isTest) save.level = stage; test = isTest || stage > save.beat + 1; mode = 'play'; floats = []; stick = null; over = 0; lastTick = 0; hitstop = 0; hold = false;
+  match = new Match({ stage, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H }); smashed = false; if (save.perks.shield) match.player.power.armor = C.SHIELD_START + 1.1;
   view.setMatch(match); match.freeze = 1.1; intro = 1.1; view.zoom = 3.2;
-  for (const s of ['menu', 'result', 'shop', 'pause']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
-  say(save.played < 3 ? 'Hold and drag to steer' : test ? 'Test round: arena ' + arena : 'Be the biggest!', save.played < 3 ? 'Green levels are food. Red levels eat you.' : '', 3.6);
-  if (!isTest) { save.played++; store(); }
+  for (const s of ['menu', 'result', 'shop', 'pause', 'levels']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
+  say(save.played < 3 ? 'Hold and drag to steer' : 'Level ' + stage, save.played < 3 ? 'Green numbers are food. Red numbers eat you.' : `Be the biggest, then face the size ${match.bossLevel()} boss.`, 3.6);
+  if (!test) { save.played++; store(); }
 }
 function menu() {
-  mode = 'menu'; hold = false; for (const s of ['hud', 'result', 'pause', 'shop']) show(s, false); closeTweaks(); show('menu');
-  match = new Match({ arena: save.arena, skin: skin(), aspect: W / H, autoplay: true }); view.setMatch(match); view.zoom = W > H ? 2.5 : 2; paintMenu(); tune(0.75);
+  mode = 'menu'; hold = false; for (const s of ['hud', 'result', 'pause', 'shop', 'levels']) show(s, false); closeTweaks(); show('menu');
+  match = new Match({ stage: save.level, skin: skin(), aspect: W / H, autoplay: true }); view.setMatch(match); view.zoom = W > H ? 2.5 : 2; paintMenu(); tune(0.75);
 }
 function paintMenu() {
-  save.arena = C.clamp(save.arena, 1, save.unlocked); text('bank', num(save.coins)); text('arenaN', 'Arena ' + save.arena);
-  text('arenaT', C.ARENAS[save.arena - 1]);
-  $('prev').disabled = save.arena <= 1; $('next').disabled = save.arena >= save.unlocked;
+  save.level = C.clamp(save.level, 1, C.LEVELS); text('bank', num(save.coins));
 }
 function say(t, sub = '', time = 1.6) { const e = $('say'); e.textContent = t; if (sub) { const s = document.createElement('small'); s.textContent = sub; e.append(s); } e.classList.add('on'); sayT = time; }
 
@@ -63,7 +63,7 @@ addEventListener('pointermove', e => {
 });
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (stick && e.pointerId === stick.id) stick = null; });
 const KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
-for (const t of ['pointerup', 'click', 'keydown']) addEventListener(t, unlock, true);
+for (const t of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(t, unlock, true);
 addEventListener('keydown', e => { if (KEYS[e.code] && e.target.type !== 'range') { keys[e.code] = 1; if (mode === 'play') e.preventDefault(); } if (e.code === 'Escape') tweaking() ? closeTweaks() : mode === 'play' ? pause() : mode === 'paused' && resume(); });
 addEventListener('keyup', e => { delete keys[e.code]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -79,7 +79,7 @@ function steerPlayer(dt) {
 
 // --- Events from the rules → sound, particles, messages --------------------------------------
 function float(p, alt, t, color, size = 22) { floats.push({ p: [...p], alt, t, color, size, age: 0 }); }
-let gain = 0, gainT = 0;
+let gain = 0, gainT = 0, smashed = false;
 function react() {
   const me = match.player, live = mode === 'play' || mode === 'over', near = s => view.project(s.p, s.alt + 1);
   for (const e of match.events) {
@@ -96,6 +96,7 @@ function react() {
     }
     else if (e.type === 'block') { if (live && e.s === me && me.power.armor > 0) { sfx.bounce(); float(me.p, 5 + me.r * 3, 'Blocked!', POWER_COLOR.armor, 24); view.ring(me.p, 5 + me.r * 3, POWER_COLOR.armor); } }
     else if (e.type === 'bounce') { if (mine) { sfx.bounce(); view.shake = Math.max(view.shake, 0.35); } if (on) view.burst(e.s.p, e.s.alt, ['#ffffff', '#ffe9a8'], 6, 6); }
+    else if (e.type === 'smash') { view.smash(e.o); if (near({ p: e.o.c, alt: 0 })) { view.burst(e.o.c, 0.6, [view.landing, '#ffffff', '#c9b8a0'], 22, 12); view.ring(e.o.c, 4 + e.o.size, view.landing); } if (mine) { sfx.smash(); view.shake = Math.max(view.shake, 0.4); if (!smashed) { smashed = true; say('Smash!', "You're big enough to flatten the smaller things now.", 2.2); } } }
     else if (e.type === 'land') { if (mine) sfx.land(); if (on) { view.burst(e.s.p, 0, [view.landing, '#ffffff'], 10, 6); view.ring(e.s.p, 3 + e.s.r * 2, view.landing); } }
     else if (e.type === 'power') { if (mine) { sfx[e.kind](); float(me.p, 4, { speed: 'Speed!', armor: 'Armor!', magnet: 'Magnet!' }[e.kind], POWER_COLOR[e.kind], 26); } if (on) view.burst(e.s.p, 0, [POWER_COLOR[e.kind], '#ffffff'], 14, 9); if (on) view.ring(e.s.p, 6 + e.s.r * 2, POWER_COLOR[e.kind]); }
     else if (e.type === 'powerEnd') { if (live) sfx.powerEnd(); }
@@ -109,21 +110,28 @@ function react() {
 let news = '';
 function bank() {
   const r = match.result; news = ''; if (test) return; save.coins += r.coins;
-  if (r.won && match.arena === save.unlocked && save.unlocked < 15) { save.unlocked++; save.arena = save.unlocked; const s = C.SKINS.filter(s => s.arena === save.unlocked).map(s => s.name); news = 'Arena ' + save.unlocked + ' unlocked.' + (s.length ? ' New skin in the shop: ' + s.join(', ') + '.' : ''); }
+  if (r.won && match.stage === save.beat + 1) {
+    const n = ++save.beat + 1, w = C.worldOf(n); if (n > C.LEVELS) news = "That's all 45 levels. You did it!";
+    else {
+      const game = Object.keys(UNLOCK).find(k => UNLOCK[k] === n), s = C.SKINS.filter(s => s.arena === w).map(s => s.name), first = n === C.firstOf(w);
+      news = [first ? 'New world: ' + C.ARENAS[w - 1] + '.' : '', first && s.length ? 'New skin in the shop: ' + s.join(', ') + '.' : '', game ? game[0].toUpperCase() + game.slice(1) + ' is now open in Daily Games.' : ''].filter(Boolean).join(' ');
+    }
+  }
+  if (r.won) save.level = Math.min(C.LEVELS, match.stage + 1);
   store();
 }
 function results() {
   const r = match.result; show('hud', false); show('result'); closeTweaks(); tune(0.7);
-  const why0 = { killed: ['Arena ' + match.arena + ' cleared!', 'You took down the boss in ' + Math.ceil(r.time) + (r.time > 1 ? ' seconds.' : ' second.')], outgrew: ['Arena ' + match.arena + ' cleared!', 'You ended up bigger than the boss. Take its head next time for up to double the bounty.'],
-    eaten: ['Eaten!', (r.killer ? r.killer.name : 'A rival') + ' got you, at level ' + (r.killer?.level || '?') + '.'], outgrown: ['So close!', (r.leader?.name || 'A rival') + ' finished bigger, at level ' + (r.leader?.level || '?') + '. Be the biggest at 0:00 to face the boss.'],
+  const why0 = { killed: ['Level ' + match.stage + ' cleared!', 'You took down the boss in ' + Math.ceil(r.time) + (r.time > 1 ? ' seconds.' : ' second.')], outgrew: ['Level ' + match.stage + ' cleared!', 'You ended up bigger than the boss. Take its head next time for up to double the bounty.'],
+    eaten: ['Eaten!', (r.killer ? r.killer.name : 'A rival') + ' got you, at size ' + (r.killer?.level || '?') + '.'], outgrown: ['So close!', (r.leader?.name || 'A rival') + ' finished bigger, at size ' + (r.leader?.level || '?') + '. Be the biggest at 0:00 to face the boss.'],
     boss: ['The boss got you', 'Wait for the charge, sidestep, then go for its rattle.'], time: ['Out of time', 'The boss was still bigger than you.'] }[r.why];
   if (r.rank === 1 && r.why === 'outgrown') why0[0] = 'Time!';
   text('resT', why0[0]); text('resP', why0[1] + (news ? ' ' + news : '') + (test ? ' Test round: nothing was saved.' : ''));
-  const boxes = [['Best level', r.level], ['Snakes eaten', r.kills]]; if (!r.won && match.phase === 'hunt') boxes.splice(1, 0, ['Place', '#' + r.rank]);
+  const boxes = [['Biggest size', r.level], ['Snakes eaten', r.kills]]; if (!r.won && match.phase === 'hunt') boxes.splice(1, 0, ['Place', '#' + r.rank]);
   const extra = r.coins - r.loot - r.bounty, why = [[r.loot, 'snake pieces'], [r.bounty, 'boss bounty'], [extra, 'Trophy hunter']].filter(x => x[0] > 0);
   $('earn').replaceChildren(el('div', 'num', el('i', 'coin'), (r.coins ? '+' : '') + num(r.coins)), el('small', '', r.coins ? why.map(([n, t]) => num(n) + ' ' + t).join(' + ') : 'Bite snakes and eat the pieces to earn coins.'));
   $('resN').replaceChildren(...boxes.map(([k, v]) => { const d = document.createElement('div'), b = document.createElement('span'); b.className = 'num'; b.textContent = v; d.append(b, k); return d; }));
-  $('again').textContent = r.won && !test && match.arena < 15 ? 'Next arena' : 'Play again';
+  $('again').textContent = r.won && !test && match.stage < C.LEVELS ? 'Next level' : 'Play again';
 }
 
 // --- HUD -----------------------------------------------------------------------------------
@@ -183,7 +191,7 @@ function advance(dt, real = dt) {
   const n = Math.max(1, Math.ceil(sim / (1 / 60) - 0.01)); if (sim) for (let i = 0; i < n; i++) match.step(sim / n);
   react();
   if (mode === 'menu' && match.result) return menu();
-  view.update(match, dt, clock);
+  view.shown = mode; view.update(match, dt, clock);
   if (mode !== 'menu') hud(dt); overlay(dt);
   if (mode === 'over' && (over -= dt) <= 0) { mode = 'result'; results(); }
 }
@@ -200,11 +208,8 @@ function paintSound() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 const click = (id, f) => $(id).addEventListener('click', e => { unlock(); sfx.click(); f(e); });
-click('play', () => { clearTimeout(browse); travel(save.arena, () => start(save.arena)); }); click('pauseBtn', () => mode === 'play' && pause()); click('resume', resume); click('quit', () => travel(save.arena, menu)); click('soundBtn', () => pause(true));
-click('again', () => { const a = test ? match.arena : save.arena, t = test; travel(a, () => start(a, t)); }); click('resMenu', () => travel(save.arena, menu)); click('resShop', shop); click('shopBtn', shop); click('shopX', () => { show('shop', false); paintMenu(); });
-let browse = 0;                                            // flick through the arenas and the planet behind follows once you settle on one
-const turnTo = d => () => { save.arena += d; paintMenu(); store(); clearTimeout(browse); browse = setTimeout(() => mode === 'menu' && $('shop').classList.contains('hide') && travel(save.arena, menu), 450); };
-click('prev', turnTo(-1)); click('next', turnTo(1));
+click('play', levels); click('levelsX', () => show('levels', false)); click('pauseBtn', () => mode === 'play' && pause()); click('resume', resume); click('quit', () => travel(save.level, menu)); click('soundBtn', () => pause(true));
+click('again', () => { const a = test ? match.stage : save.level, t = test; travel(a, () => start(a, t)); }); click('resMenu', () => travel(save.level, menu)); click('resShop', shop); click('shopBtn', shop); click('shopX', () => { show('shop', false); paintMenu(); });
 for (const [a, b, vol, off] of CHANNELS) { click(b, () => { save[off] = !save[off]; store(); paintSound(); }); $(a).addEventListener('input', e => { save[vol] = +e.target.value; save[off] = false; store(); paintSound(); }); } $('vol').addEventListener('change', () => sfx.drop());
 
 const reskin = s => { match.player.skin = s; const x = view.meshes.get(match.player); if (x) { view.scene.remove(x.group); x.dispose(); view.meshes.delete(match.player); } };
@@ -218,12 +223,34 @@ function shop() {
     const l = save.up[k], max = l >= u.costs.length, b = el('button', max ? '' : 'sun', ...(max ? ['Max'] : price(u.costs[l]))); b.disabled = max; if (!max) saving(b, u.costs[l]); b.onclick = buy(u.costs[l], () => save.up[k]++);
     return el('div', '', el('div', '', el('b', '', u.name), u.each + ' per upgrade', el('div', 'pips', ...u.costs.map((_, i) => el('i', i < l ? 'on' : '')))), b);
   }));
-  const seen = C.SKINS.filter(s => s.arena <= save.unlocked), hidden = C.SKINS.length - seen.length;
-  $('skins').replaceChildren(...seen.map(s => {
-    const own = save.owned.includes(s.id), on = save.skin === s.id, b = el('button', own ? '' : 'sun', ...(on ? ['Equipped'] : own ? ['Equip'] : s.scales ? [`${Math.min(SCALES, daily.D.scales)} of ${SCALES} scales`] : price(s.cost))); b.disabled = on || s.scales && !own; if (!own && !s.scales) saving(b, s.cost);
-    b.onclick = own ? () => { save.skin = s.id; sfx.click(); store(); shop(); if (mode === 'menu') reskin(s); } : buy(s.cost, () => { save.owned.push(s.id); });
-    return el('div', on ? 'on' : '', view.portrait(s), s.name, b);
-  }), ...(hidden ? [el('div', 'more', `${hidden} more ${hidden > 1 ? 'skins' : 'skin'} to discover in later arenas`)] : []));
+  const D = daily.D, tag = n => [el('i', 'scale'), num(n)], world = C.worldOf(reached());
+  const spend = (cost, f) => () => { unlock(); if (D.scales < cost) return; D.scales -= cost; f(); sfx.buy(); store(); shop(); };
+  const card = (pic, name, own, on, cost, scales, get, use, note) => {
+    const b = el('button', own ? '' : 'sun', ...(on ? ['Equipped'] : own ? ['Equip'] : scales ? tag(scales) : price(cost))); b.disabled = on; if (!own) scales ? D.scales < scales && (b.disabled = true, b.className = 'saving', b.style.setProperty('--got', D.scales / scales * 100 + '%')) : saving(b, cost);
+    b.onclick = own ? () => { use(); sfx.click(); store(); shop(); } : scales ? spend(scales, get) : buy(cost, get); return el('div', on ? 'on' : '', pic, name, ...(note ? [el('small', '', note)] : []), b);
+  };
+  const skinCard = s => card(view.portrait(s), s.name, save.owned.includes(s.id), save.skin === s.id, s.cost, s.scales, () => save.owned.push(s.id), () => { save.skin = s.id; if (mode === 'menu') reskin(s); });
+  const all = C.SKINS.filter(s => !s.scales), seen = all.filter(s => s.arena <= world), hidden = all.length - seen.length; text('shopScales', num(D.scales));
+  $('skins').replaceChildren(...seen.map(skinCard), ...(hidden ? [el('div', 'more', `${hidden} more ${hidden > 1 ? 'skins' : 'skin'} to discover in later worlds`)] : []));
+  $('foodShop').replaceChildren(...C.FOODS.map(f => card(view.foodPortrait(f.id), f.name, save.foods.includes(f.id), save.food === f.id, f.cost, 0, () => save.foods.push(f.id), () => { save.food = f.id; view.setFood(f.id); })));
+  $('scaleSkins').replaceChildren(...C.SKINS.filter(s => s.scales).map(skinCard));
+  $('perks').replaceChildren(...Object.entries(C.PERKS).map(([k, p]) => {                     // owned perks can be switched off
+    const own = k in save.perks, b = el('button', own ? '' : 'sun', ...(own ? [save.perks[k] ? 'On' : 'Off'] : tag(p.scales))); if (own) { b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', save.perks[k]); b.setAttribute('aria-label', p.name); } else if (D.scales < p.scales) { b.disabled = true; b.className = 'saving'; b.style.setProperty('--got', D.scales / p.scales * 100 + '%'); }
+    const flip = () => { save.perks[k] = !save.perks[k]; view.trail = save.perks.trail; }; b.onclick = own ? () => { flip(); sfx.click(); store(); shop(); } : spend(p.scales, flip); return el('div', '', el('div', '', el('b', '', p.name), p.about), b);
+  }));
+}
+
+// --- Picking a level: all 45, world by world, whether they're open yet or not -------------------
+const LOCK = '<svg class="i lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M5.500 11h13v9h-13z"/></svg>';
+function levels() {
+  const top = reached(); let here = null; show('levels');
+  $('worlds').replaceChildren(...C.ARENAS.map((name, i) => {
+    const w = i + 1, first = C.firstOf(w), shut = first > top, pic = el('img'); pic.src = `worlds/${w}.jpg`; pic.alt = ''; pic.loading = 'lazy'; pic.width = pic.height = 200;
+    const row = el('div', 'world' + (shut ? ' shut' : ''), pic, el('div', '', el('b', '', name), el('div', 'trio', ...Array.from({ length: C.EACH }, (_, j) => {
+      const n = first + j, open = n <= top, done = n <= save.beat, b = el('button', open ? n === top && !done ? 'next' : '' : 'locked', el('b', '', String(n)), el('small', '', 'Boss ' + C.bossSize(n))); b.disabled = !open; b.setAttribute('aria-label', `Level ${n}, boss size ${C.bossSize(n)}${done ? ', beaten' : open ? '' : ', locked'}`);
+      if (done) b.append(el('em', '', '✓')); if (!open) b.insertAdjacentHTML('beforeend', LOCK); b.onclick = () => { unlock(); sfx.click(); travel(n, () => start(n)); }; if (n === save.level) here = b; return b; })))); return row;
+  }));
+  text('levelsP', save.beat >= C.LEVELS ? 'Every level beaten. Play any of them again.' : `Beat a level to open the next. ${save.beat} of ${C.LEVELS} beaten.`); here?.closest('.world').scrollIntoView({ block: 'center' });
 }
 
 // --- Tweaks: everything can be changed while you play ------------------------------------------
@@ -233,7 +260,7 @@ const SLIDERS = {
   body: [['Length per level', 'long', 0.15, 1.2, 0.05, whole], ['Thickness per level', 'thick', 0.04, 0.3, 0.01, whole]],
   power2: [['Of each kind at once', 'each', 0, 5, 1, whole], ['Wait before one comes back', 'wait', 1, 60, 1, sec], ['How long they last', 'power', 3, 30, 1, sec], ['Speed boost', 'boost', 1.05, 2.5, 0.05, x2], ['Magnet reach', 'magnet', 4, 30, 1, whole], ['Beacon size', 'beacon', 0.5, 2, 0.05, x2]],
   food: [['Food on the planet', 'food', 60, 850, 10, whole], ['Regrown per second', 'regrow', 0, 40, 1, whole], ['Food size', 'foodSize', 0.5, 2.2, 0.05, x2], ['Bitten pieces last', 'dropLife', 5, 90, 1, sec]],
-  sliders: [['Rivals (next round)', 'rivals', 1, 40, 1, whole], ['Aggression, arena 1', 'aggr1', 0, 1, 0.05, pct], ['Aggression, arena 15', 'aggr15', 0, 1, 0.05, pct], ['Rival speed, arena 1', 'speed1', 0.6, 1.3, 0.01, x2], ['Rival speed, arena 15', 'speed15', 0.6, 1.3, 0.01, x2], ['Boss size, arena 1', 'boss1', 0.2, 2, 0.05, x2], ['Boss size, arena 15', 'boss15', 0.2, 2, 0.05, x2], ['Boss speed', 'bossSpeed', 0.5, 1.5, 0.02, x2], ['Boss charge damage', 'bossHit', 0, 0.6, 0.02, pct], ['Hunt length (next round)', 'hunt', 15, 240, 5, sec], ['Boss fight length', 'boss', 15, 180, 5, sec]],
+  sliders: [['Rivals (next round)', 'rivals', 1, 40, 1, whole], ['Aggression, level 1', 'aggr1', 0, 1, 0.05, pct], ['Aggression, level 45', 'aggr15', 0, 1, 0.05, pct], ['Rival speed, level 1', 'speed1', 0.6, 1.3, 0.01, x2], ['Rival speed, level 45', 'speed15', 0.6, 1.3, 0.01, x2], ['Boss size', 'bossSize', 0.4, 2, 0.05, x2], ['Boss speed', 'bossSpeed', 0.5, 1.5, 0.02, x2], ['Boss charge damage', 'bossHit', 0, 0.6, 0.02, pct], ['Hunt length (next round)', 'hunt', 15, 240, 5, sec], ['Boss fight length', 'boss', 15, 180, 5, sec]],
 };
 const tweaking = () => !$('tweaks').classList.contains('hide'), playing = () => mode === 'play';
 function slider(name, value, min, max, step, f, set, home) {
@@ -244,7 +271,7 @@ function tweaks() {
   const chips = (id, list, now, pick) => $(id).replaceChildren(...list.map(([v, name]) => { const b = el('button', v === now ? 'on' : '', name); b.setAttribute('aria-pressed', v === now); b.onclick = () => { unlock(); sfx.click(); pick(v); tweaks(); }; return b; }));
   const live = playing(), up = trial.up || save.up; show('live', live); show('tweakTip', !live);
   chips('flow', [[true, 'Frozen'], [false, 'Playing']], hold, v => { hold = v; stick = null; });
-  chips('foods', [[null, "World's own"], ...FOODS.map(f => [f, f[0].toUpperCase() + f.slice(1)])], save.food, v => { save.food = v; view.setFood(v); store(); });
+  chips('reach', [[0, 'My own'], ...[1, 8, 20, 30, 45].map(n => [n, 'Level ' + n])], trial.reach, v => { trial.reach = v; });
   chips('loaner', [[null, 'Mine'], ...C.SKINS.filter(s => s.id !== save.skin).map(s => [s.id, s.name])], trial.skin?.id ?? null, v => { trial.skin = C.SKINS.find(s => s.id === v) || null; if (live) { makeTest(); reskin(trial.skin || skin()); } });
   chips('boost', [['mine', 'What I own'], ['none', 'None'], ['max', 'All maxed']], !trial.up ? 'mine' : Object.values(up).every(v => v === 5) ? 'max' : Object.values(up).every(v => !v) ? 'none' : '', v => setStats(v === 'mine' ? null : Object.fromEntries(Object.keys(C.UPGRADES).map(k => [k, v === 'max' ? 5 : 0]))));
   $('stats').replaceChildren(...Object.entries(C.UPGRADES).map(([k, u]) => slider(u.name, up[k], 0, u.costs.length, 1, v => v ? `Level ${v}: ${u.at(v)}` : 'Not bought', v => { setStats({ ...(trial.up || save.up), [k]: v }); chipsOff(); }, save.up[k])));
@@ -254,9 +281,9 @@ function tweaks() {
 const chipsOff = () => { for (const b of $('boost').children) { b.className = ''; b.setAttribute('aria-pressed', false); } };
 function setStats(up) { trial.up = up; if (playing()) { makeTest(); match.setUpgrades(up || save.up); } }
 function makeRoom() { const on = tweaking() && mode !== 'menu', r = on && $('tweaks').getBoundingClientRect(); on ? r.width < W * 0.9 ? view.shift(r.width / 2, 0) : view.shift(0, r.height / 2) : view.shift(0, 0); }
-function openTweaks() { hold = playing(); stick = null; tweaks(); show('tweaks'); document.body.classList.add('tweaking'); $('tweaks').scrollTop = 0; makeRoom(); }
+function openTweaks() { hold = playing(); stick = null; tweaks(); show('tweakText', false); show('tweaks'); document.body.classList.add('tweaking'); $('tweaks').scrollTop = 0; makeRoom(); }
 function closeTweaks() { show('tweaks', false); document.body.classList.remove('tweaking'); hold = false; makeRoom(); }
-$('grid').replaceChildren(...C.ARENAS.map((n, i) => { const b = el('button', '', String(i + 1)); b.title = n; b.onclick = () => { unlock(); travel(i + 1, () => start(i + 1, true)); }; return b; }));
+$('grid').replaceChildren(...Array.from({ length: C.LEVELS }, (_, i) => { const n = i + 1, b = el('button', '', String(n)); b.title = worldName(n); b.onclick = () => { unlock(); travel(n, () => start(n, true)); }; return b; }));
 const DROPS = { speed: 'Speed', armor: 'Armor', magnet: 'Magnet' };
 $('drops').replaceChildren(...Object.entries(DROPS).map(([k, n]) => { const b = el('button', '', n); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" style="fill:${POWER_COLOR[k]}"><path d="${POWER_ICON[k]}"/></svg>`); b.onclick = () => { if (!playing()) return; unlock(); sfx.click(); makeTest(); match.dropPower(k); }; return b; }));
 const cheat = (id, f) => click(id, () => { if (!playing() || !match.player.alive) return; makeTest(); f(match.player); });
@@ -264,15 +291,28 @@ cheat('dropAll', () => Object.keys(DROPS).forEach((k, i) => match.dropPower(k, (
 for (const [id, n] of [['less', -10], ['more', 10], ['lots', 50]]) cheat(id, s => { s.level = C.clamp(s.level + n, 1, 600); s.peak = Math.max(s.peak, s.level); s.resize(); match.rank(); });
 cheat('toBoss', () => { match.skipToBoss(); closeTweaks(); });
 click('tweakBtn', openTweaks); click('hudTweak', () => playing() && (tweaking() ? closeTweaks() : openTweaks())); click('tweakX', closeTweaks); click('pauseTweak', () => { resume(); openTweaks(); });
-click('tweakReset', () => { save.tweaks = { ...C.TWEAKS }; Object.assign(T, save.tweaks); save.food = null; view.setFood(null); trial.safe = false; match.player.power.armor = Math.min(match.player.power.armor, T.power); if (trial.skin) { trial.skin = null; reskin(skin()); } store(); match.retune(); setStats(null); tweaks(); });
+click('tweakReset', () => { save.tweaks = { ...C.TWEAKS }; Object.assign(T, save.tweaks); trial.safe = false; trial.reach = 0; match.player.power.armor = Math.min(match.player.power.armor, T.power); if (trial.skin) { trial.skin = null; reskin(skin()); } store(); match.retune(); setStats(null); tweaks(); });
+
+// Tweaks live only on the device they were made on, so this turns them into a message you can send.
+const LABEL = Object.fromEntries(Object.values(SLIDERS).flat().map(([name, k, , , , f]) => [k, [name.replace(' (next round)', ''), f]])); LABEL.boss1 = ['Boss size, old arena 1', x2]; LABEL.boss15 = ['Boss size, old arena 15', x2];
+function report() {
+  const base = { ...C.TWEAKS, ...C.GONE_TWEAKS }, out = Object.keys(base).filter(k => save.tweaks[k] !== undefined && Math.abs(save.tweaks[k] - base[k]) > 1e-6).map(k => `${LABEL[k][0]}: ${LABEL[k][1](save.tweaks[k])} (normal ${LABEL[k][1](base[k])})`);
+  return 'My Vipera tweaks\n' + (out.length ? out.join('\n') : 'Everything is at its normal setting.');
+}
+click('tweakSend', async () => {
+  const t = report(), b = $('tweakSend'), box = $('tweakText'); box.value = t; box.rows = Math.min(12, t.split('\n').length + 1); show('tweakText');
+  if (navigator.share && navigator.maxTouchPoints) { try { await navigator.share({ text: t }); } catch { } return; }
+  let ok = false; try { await navigator.clipboard.writeText(t); ok = true; } catch { box.focus(); box.select(); try { ok = document.execCommand('copy'); } catch { } } b.textContent = ok ? 'Copied' : 'Select the text below to copy it'; setTimeout(() => { b.textContent = 'Send my tweaks'; }, 2200);
+});
 
 // --- Dailies -------------------------------------------------------------------------------------
-const daily = dailies({ save, store, el, sfx, rush, unlock, view, skin, music: back => music('world', back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
-  enter: () => { mode = 'daily'; stick = null; clearTimeout(browse); show('menu', false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
+let cut = false;                                           // a friend's link can arrive in the middle of a round, which ends it
+const daily = dailies({ level: reached, shop, save, store, el, sfx, rush, unlock, view, skin, music: back => music('world', back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
+  enter: () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
   curtain: (name, f) => { text('load', name + '…'); show('load'); setTimeout(() => { f(); show('load', false); }, 60); },
-  leave: used => { prev = performance.now(); if (used) travel(save.arena, menu); else { mode = 'menu'; show('menu'); paintMenu(); } } });
-click('dailyBtn', () => { clearTimeout(browse); daily.hub(); });
+  leave: used => { prev = performance.now(); if (used || cut) { cut = false; travel(save.level, menu); } else { mode = 'menu'; show('menu'); paintMenu(); } } });
+click('dailyBtn', () => daily.hub());
 
-resize(); paintSound(); view.foodLook = FOODS.includes(save.food) ? save.food : null; menu(); view.update(match, 0.001, 0);        // build every shader while the loading text is still up
+resize(); paintSound(); view.foodLook = C.FOODS.some(f => f.id === save.food) ? save.food : 'bugs'; view.trail = save.perks.trail; menu(); view.update(match, 0.001, 0);        // build every shader while the loading text is still up
 show('load', false); prev = performance.now(); requestAnimationFrame(tick); setTimeout(prepare, 400); daily.arrive();
 window.vipera = { daily, get match() { return match; }, get mode() { return mode; }, view, start, resume, save, advance, C, sound, trial, get test() { return test; }, get hold() { return hold; } };   // for testing from the console

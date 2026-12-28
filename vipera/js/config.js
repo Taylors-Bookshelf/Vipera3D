@@ -21,7 +21,7 @@ export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // --- Everything the Tweaks panel can change -----------------------------------
 // TWEAKS holds the defaults. TUNE is the live copy the game reads, so a slider takes effect at once, mid-round.
 export const TWEAKS = {
-  rivals: 28, aggr1: 0.2, aggr15: 0.32, speed1: 0.88, speed15: 0.95, boss1: 0.6, boss15: 1.2, bossSpeed: 1, bossHit: 0.2,
+  rivals: 28, aggr1: 0.2, aggr15: 0.45, speed1: 0.88, speed15: 1, bossSize: 1, bossSpeed: 1, bossHit: 0.2,
   speed: 1, turn: 1, ease: 5.5, build: 0.17, stick: 1, zoom: 1, shake: 1, long: SEG, thick: 0.14,
   hunt: HUNT_TIME, boss: BOSS_TIME, food: FOOD_COUNT, regrow: FOOD_RATE, foodSize: 1, dropLife: DROP_LIFE,
   each: POWER_EACH, wait: POWER_WAIT, power: POWER_TIME, boost: SPEED_BOOST, magnet: MAGNET_RANGE, beacon: 1,
@@ -69,19 +69,23 @@ export function viewExtents(L, aspect) {
 }
 
 // --- Difficulty ------------------------------------------------------------
-export const TWEAKS_VERSION = 2;           // bump when defaults change, so saved copies of old defaults are refreshed
-export const OLD_TWEAKS = { rivals: 28, aggr1: 0.2, aggr15: 0.5, speed1: 0.88, speed15: 1, boss1: 0.6, boss15: 1.2 };
-export function difficulty(arena, tw = TWEAKS) {
-  const k = (arena - 1) / 14;
+export const TWEAKS_VERSION = 3;           // bump when defaults change, so saved copies of old defaults are refreshed
+export const OLD_TWEAKS = { aggr15: [0.5, 0.32], speed15: [0.95] };
+export const GONE_TWEAKS = { boss1: 0.6, boss15: 1.2 };       // sliders that no longer exist, kept so a tester's old values can still be reported
+// 45 levels: three on each world, every one a little harder than the last. Nothing here depends on how big you get.
+export const LEVELS = 45, EACH = 3;
+export const worldOf = stage => Math.ceil(stage / EACH), firstOf = world => (world - 1) * EACH + 1;
+export const bossSize = stage => 150 + 15 * (stage - 1);                            // 150 on level 1, 810 on level 45
+export function difficulty(stage, tw = TWEAKS) {
+  const k = (stage - 1) / (LEVELS - 1);
   return {
     rivals: tw.rivals,
     aggression: lerp(tw.aggr1, tw.aggr15, k),
     speed: lerp(tw.speed1, tw.speed15, k),
-    bossScale: lerp(tw.boss1, tw.boss15, k),
-    skill: lerp(0.1, 0.65, k ** 1.3),                  // dodging, tail-nibbling, ramp use
-    reaction: lerp(0.42, 0.18, k),           // seconds between decisions
-    miss: lerp(0.45, 0.16, k),               // share of food a rival simply overlooks
-    comfort: lerp(20, 55, k),               // past this level a rival gets lazier, so leaders don't run away
+    skill: lerp(0.1, 0.8, k ** 1.2),                  // dodging, tail-nibbling, ramp use
+    reaction: lerp(0.42, 0.16, k),           // seconds between decisions
+    miss: lerp(0.45, 0.12, k),               // share of food a rival simply overlooks
+    comfort: lerp(20, 70, k),               // past this level a rival gets lazier, so leaders don't run away
   };
 }
 
@@ -94,40 +98,50 @@ export const ARENAS = ['Circuit Board', 'Clockwork Steampunk', 'Lunar Craters', 
 // rest follow this recipe and whatever is left over stays open ground.
 // big: a block. tall: a round post. pair: two posts. slot: a gap only small snakes fit. trio: three slim posts to weave through.
 // wall: a long low wall. corner: an L to turn around in. ring: a broken circle of stones.
+// Small things are few, and a snake that has grown enough flattens them: thin posts and walls first, then stones, thick posts
+// and finally whole blocks. smashAt: the size it takes. Ramps never break, but a giant can climb them from any side.
+export const smashAt = o => o.type === 'ramp' ? Infinity : Math.round(o.type === 'circle' ? 130 * o.rad - 40 : Math.min(o.hx, o.hy) < 1.2 ? 120 : 100 * Math.min(o.hx, o.hy) + 60);
+export const climbOf = r => Math.max(0.8, (r - 1.6) * 2.4);    // how tall a lip a snake of this thickness can climb onto
 export const RAMPS = 8;
 export const LAYOUT = [
-  { big: 17, tall: 9, pair: 8, slot: 7, trio: 7 },                         // Circuit Board
-  { big: 12, tall: 13, pair: 9, slot: 6, trio: 6, wall: 3 },               // Clockwork Steampunk
-  { big: 9, tall: 9, pair: 8, trio: 6, ring: 9 },                          // Lunar Craters
-  { big: 9, tall: 15, pair: 11, slot: 6, trio: 7 },                        // Enchanted Forest
-  { big: 9, tall: 8, pair: 11, slot: 3, trio: 7, wall: 6, corner: 5 },     // Marble Bathhouse
-  { big: 13, tall: 7, pair: 7, slot: 8, trio: 11, wall: 4 },               // Desert Canyon
-  { big: 11, tall: 13, pair: 9, slot: 5, trio: 9, ring: 3 },               // Frozen Tundra
-  { big: 6, tall: 17, pair: 14, slot: 4, trio: 8, ring: 2 },               // Fungi Kingdom
-  { big: 14, tall: 11, pair: 9, slot: 6, trio: 8, wall: 3 },               // Volcanic Forge
-  { big: 14, tall: 9, pair: 9, slot: 6, trio: 10, wall: 3 },               // Candy Kingdom
-  { big: 12, tall: 8, pair: 6, slot: 6, trio: 5, wall: 9, corner: 7 },     // Jungle Temple Ruins
-  { big: 9, tall: 12, pair: 10, slot: 6, trio: 9, ring: 7 },               // Crystal Caverns
-  { big: 17, tall: 9, pair: 9, slot: 6, trio: 9, wall: 3 },                // Pirate Treasure Cove
-  { big: 12, tall: 11, pair: 10, slot: 7, trio: 7, wall: 6 },              // Toxic Wasteland
-  { big: 11, tall: 11, pair: 9, slot: 5, trio: 9, ring: 8 },               // Cosmic Nebula
+  { big: 17, tall: 9, pair: 5, slot: 5, trio: 3 },                         // Circuit Board
+  { big: 12, tall: 13, pair: 6, slot: 4, trio: 2, wall: 3 },               // Clockwork Steampunk
+  { big: 9, tall: 9, pair: 5, trio: 2, ring: 5 },                          // Lunar Craters
+  { big: 9, tall: 15, pair: 7, slot: 4, trio: 3 },                        // Enchanted Forest
+  { big: 9, tall: 8, pair: 7, slot: 2, trio: 3, wall: 6, corner: 5 },     // Marble Bathhouse
+  { big: 13, tall: 7, pair: 5, slot: 6, trio: 4, wall: 4 },               // Desert Canyon
+  { big: 11, tall: 13, pair: 6, slot: 4, trio: 4, ring: 2 },               // Frozen Tundra
+  { big: 6, tall: 17, pair: 9, slot: 3, trio: 3, ring: 1 },               // Fungi Kingdom
+  { big: 14, tall: 11, pair: 6, slot: 4, trio: 3, wall: 3 },               // Volcanic Forge
+  { big: 14, tall: 9, pair: 6, slot: 4, trio: 4, wall: 3 },               // Candy Kingdom
+  { big: 12, tall: 8, pair: 4, slot: 4, trio: 2, wall: 9, corner: 7 },     // Jungle Temple Ruins
+  { big: 9, tall: 12, pair: 7, slot: 4, trio: 4, ring: 4 },               // Crystal Caverns
+  { big: 17, tall: 9, pair: 6, slot: 4, trio: 4, wall: 3 },                // Pirate Treasure Cove
+  { big: 12, tall: 11, pair: 7, slot: 5, trio: 3, wall: 6 },              // Toxic Wasteland
+  { big: 11, tall: 11, pair: 6, slot: 4, trio: 4, ring: 4 },               // Cosmic Nebula
 ];
 
-export const bossBounty = (arena, timeLeft, killed, total = BOSS_TIME) =>
-  Math.round((100 + 40 * arena) * (killed ? 1 + clamp(timeLeft / total, 0, 1) : 1));
+export const bossBounty = (stage, timeLeft, killed, total = BOSS_TIME) =>
+  Math.round((100 + 15 * stage) * (killed ? 1 + clamp(timeLeft / total, 0, 1) : 1));
 
-// Prices are a long haul on purpose. A round pays about 350 coins early on and more in later arenas, so the first upgrade
+// Prices are a long haul on purpose. A round pays about 350 coins early on and more in later levels, so the first upgrade
 // takes two or three rounds and owning everything takes roughly a thousand. Nothing is ever out of reach without paying.
 export const UPGRADES = {
   speed: { name: 'Speed', each: '+2% speed', at: n => `+${2 * n}% speed`, costs: [800, 2000, 4500, 9000, 16000] },
-  size:  { name: 'Starting size', each: '+2 starting levels', at: n => `start at level ${1 + 2 * n}`, costs: [700, 1800, 4000, 8000, 14000] },
+  size:  { name: 'Starting size', each: '+2 starting size', at: n => `start at size ${1 + 2 * n}`, costs: [700, 1800, 4000, 8000, 14000] },
   turn:  { name: 'Agility', each: '+2% sharper turns', at: n => `+${2 * n}% sharper turns`, costs: [600, 1500, 3500, 7000, 12500] },
   reach: { name: 'Big bite', each: '+3% wider mouth', at: n => `+${3 * n}% wider mouth`, costs: [600, 1500, 3500, 7000, 12500] },
   power: { name: 'Lasting power', each: '+0.6 s on power-ups', at: n => `+${(0.6 * n).toFixed(1)} s on power-ups`, costs: [500, 1300, 3000, 6000, 11000] },
   coins: { name: 'Trophy hunter', each: '+4% coins', at: n => `+${4 * n}% coins`, costs: [600, 1200, 2400, 4500, 8000] },
 };
-// A winner usually ends up holding a bit under half of what the last ~10% of snakes own (1 : 0.7 : 0.5 split).
-export const leaderShare = n => { let t = 0; for (let i = 0; i < n; i++) t += 0.7 ** i; return 1 / t; };
+// Food looks for the shop. Bugs come with the game. They all taste the same: +1.
+export const FOODS = [{ id: 'bugs', name: 'Bugs', cost: 0 }, { id: 'berries', name: 'Berries', cost: 2000 }, { id: 'eggs', name: 'Eggs', cost: 3000 }, { id: 'candies', name: 'Candies', cost: 4500 }, { id: 'stars', name: 'Stars', cost: 6000 }, { id: 'gems', name: 'Gems', cost: 8000 }];
+// Perks, bought with scales only.
+export const PERKS = {
+  trail: { name: 'Stardust trail', about: 'Your snake leaves glitter behind it.', scales: 20 },
+  shield: { name: 'Shield start', about: 'Every round begins with 6 seconds of armor.', scales: 30 },
+};
+export const SHIELD_START = 6;
 export const startLevel = up => 1 + 2 * (up.size || 0);
 export const speedBonus = up => 1 + 0.02 * (up.speed || 0);
 export const turnBonus = up => 1 + 0.02 * (up.turn || 0);
@@ -148,7 +162,11 @@ export const SKINS = [        // tail: the edible tip, from tail.js. crown and m
   { id: 'solar',   name: 'Solar Wyrm',       arena: 11, cost: 36000, tail: 'flame', head: 'crest',  pattern: 'flow',      colors: ['#ffd83f', '#ff9d1f', '#f0391e', '#ff7a1a'], belly: '#fff2a8', crown: 'flame', top: '#ff9d1f', mask: '#a81c0c', glow: 0.3, iris: '#fff27a', slit: 1 },
   { id: 'galaxy',  name: 'Galaxy Serpent',   arena: 13, cost: 50000, tail: 'fan', head: 'frill',  pattern: 'nebula',    colors: ['#2c2790', '#ff86ec', '#4fcfff'], belly: '#58d3ff', crown: 'nebula', mask: '#150f52', glow: 0.3, iris: '#8ef0ff' },
   { id: 'rainbow', name: 'Rainbow Wyrm',     arena: 15, cost: 75000, tail: 'gem', head: 'wyrm',   pattern: 'flow',      colors: ['#ff4b4b', '#ffa53b', '#ffe84a', '#4fdc62', '#46b8ff', '#a86bff'], belly: '#ffffff', crown: 'prism', mask: '#6a2fc0', glow: 0.2, horn: '#fff7dc', iris: '#ffe84a', slit: 1 },
-  { id: 'dawn', ink: '#4a1f4f', name: 'Dawn Adder', arena: 1, cost: 0, scales: true, tail: 'fan', head: 'viper', pattern: 'flow', colors: ['#ff8fb0', '#ffb98a', '#ffe08a', '#b8a4ff'], belly: '#fff4e2', crown: 'prism', mask: '#7a3f8f', glow: 0.15, iris: '#ffe27a', slit: 1 },   // earned by finishing dailies, never sold
+  { id: 'dawn', ink: '#4a1f4f', name: 'Dawn Adder', arena: 1, cost: 0, scales: 40, tail: 'fan', head: 'viper', pattern: 'flow', colors: ['#ff8fb0', '#ffb98a', '#ffe08a', '#b8a4ff'], belly: '#fff4e2', crown: 'prism', mask: '#7a3f8f', glow: 0.15, iris: '#ffe27a', slit: 1 },   // from here on: scales only
+  { id: 'moon', ink: '#0a0e2a', name: 'Moonlit Krait', arena: 1, cost: 0, scales: 60, tail: 'lamp', head: 'slim', pattern: 'bands', colors: ['#28336f', '#28336f', '#34428a', '#eef2ff'], belly: '#dfe6ff', crown: 'spear', mask: '#121840', glow: 0.12, iris: '#a8d8ff', rim: '#b8c6ff' },
+  { id: 'jade', ink: '#063a32', name: 'Jade Dragon', arena: 1, cost: 0, scales: 90, tail: 'flame', head: 'wyrm', pattern: 'chevron', colors: ['#1fb287', '#1fb287', '#2fcf9c', '#ffd76a'], belly: '#fff0b8', crown: 'leaf', mask: '#0b5a4a', horn: '#ffd76a', iris: '#ffd23f', slit: 1, rim: '#a8ffd8' },
+  { id: 'aurora', ink: '#14204f', name: 'Aurora Boa', arena: 1, cost: 0, scales: 130, tail: 'fan', head: 'boa', pattern: 'flow', colors: ['#37f0b0', '#3cc8ff', '#8f7bff', '#ff7ad8'], belly: '#eafff6', crown: 'fleck', mask: '#1b2a6b', glow: 0.25, iris: '#d8fff0' },
+  { id: 'phoenix', ink: '#4a0716', name: 'Phoenix', arena: 1, cost: 0, scales: 180, tail: 'flame', head: 'crest', pattern: 'nebula', colors: ['#c8182f', '#ffb02e', '#fff07a'], belly: '#ffe08a', crown: 'flame', top: '#ff7a1f', mask: '#7a0c1c', glow: 0.35, iris: '#fff27a', slit: 1 },
 ];
 export const RIVAL_SKINS = [
   ['#ff5a5a', '#a81f42', '#ffe04a'], ['#ff9630', '#8c2f14', '#ffe08a'], ['#ffd23f', '#c26a10', '#fff0a0'], ['#46a8ff', '#1f4fb8', '#ffd84a'],

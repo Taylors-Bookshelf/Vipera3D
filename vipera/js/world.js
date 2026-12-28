@@ -134,7 +134,10 @@ export function props(arena, list) {
     for (const [geo, color, at, speed, axis] of k.spin) { const id = geo.uuid + color; if (!shapes.has(id)) shapes.set(id, new Kit().add(geo, color, { gloss: 0.9 }).build()); const g = new T.Mesh(shapes.get(id), mat); g.castShadow = g.receiveShadow = true; g.position.set(...at); g.userData.speed = speed; g.userData.axis = axis || 'y'; m.add(g); turning.push(g); }
     return m;
   });
-  return { meshes: out, turning, ground: decals(list, glows, THEMES[arena].ring) };
+  const ground = decals(list, glows, THEMES[arena].ring), at = ground.geometry.attributes.position, whole = at.array.slice();
+  // Something was flattened: its marks on the ground go too. mend() puts everything back for the next round.
+  const clear = i => { out[i].userData.gone = true; at.array.fill(0, i * 243, i * 243 + 243); at.needsUpdate = true; }, mend = () => { for (const m of out) m.userData.gone = false; at.array.set(whole); at.needsUpdate = true; };
+  return { meshes: out, turning, ground, clear, mend };
 }
 
 // Tiny flat parts soldered all over. Far lower than a snake, so they never read as obstacles.
@@ -149,11 +152,6 @@ export function clutter(arena, terrain, share) {
 export function panorama(arena, lite) {
   const t = THEMES[arena], g = new T.Group(), rand = seeded(9 * arena), W = lite ? 2048 : 4096;
   const dome = new T.Mesh(new T.SphereGeometry(620, 48, 32), new T.MeshBasicMaterial({ map: arena === 1 ? backdrop(W) : sky(W, { seed: arena, ...t.sky }), side: T.BackSide, depthWrite: false })); dome.renderOrder = -2; g.add(dome);
-  // Giant versions of the world's own things drifting in the distance, hazed towards the colour of the sky.
-  const mat = partMaterial({ rim: arena === 1 ? '#c79bff' : t.air, rimAmount: 0.6 }), haze = mat.onBeforeCompile, tone = { value: col(t.haze || '#33196b') }; if (arena === 1) tone.value.setRGB(0.2, 0.1, 0.42);
-  mat.onBeforeCompile = (s, r) => { haze(s, r); s.uniforms.uHaze = tone; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHaze;').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uHaze, 0.5);\n#include <opaque_fragment>'); }; mat.customProgramCacheKey = () => 'far';
-  const make = makers(arena), kinds = [['big', { hx: 4, hy: 3, h: 2.2 }, 0], ['tall', { rad: 2.2, h: 5 }, 0], ['tall', { rad: 2.2, h: 4.6 }, arena === 1 ? 3 : 1], ['big', { hx: 3.4, hy: 3.2, h: 2.4 }, 1], ['slot', { hx: 4, hy: 1.4, h: 3 }, 0], ['tall', { rad: 2, h: 5 }, 2], ['big', { hx: 3.6, hy: 3, h: 2.4 }, 2]].map(([look, o, i]) => { const k = new Kit(); make[look](k, { seed: 5, ...o }, i); return k.build(); });
-  g.userData.drift = lattice(lite ? 24 : 40).map((s, i) => { const m = new T.Mesh(kinds[i % kinds.length], mat), p = norm(s.map(x => x + (rand() - 0.5) * 0.3)); m.position.copy(v3(p, 340 + rand() * 170)); m.rotation.set(rand() * 6, rand() * 6, rand() * 6); m.scale.setScalar(5 + rand() * 9); m.userData.w = (rand() - 0.5) * 0.12; g.add(m); return m; });
   if (arena > 1) return g;
   const n = 420, pos = new Float32Array(n * 3), c = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { const p = norm([rand() - 0.5, rand() - 0.5, rand() - 0.5]), d = 300 + rand() * 260, k = col(['#ffffff', '#ffc9f0', '#a9f0ff', '#ffe2a8'][i % 4]); for (let j = 0; j < 3; j++) pos[i * 3 + j] = p[j] * d; c.set([k.r, k.g, k.b], i * 3); }

@@ -11,7 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check the game rules and every daily
-        run: node tests/rules.mjs && node tests/dailies.mjs
+        run: |
+          node tests/rules.mjs & a=$!; node tests/dailies.mjs 1/2 & b=$!; node tests/dailies.mjs 2/2 & c=$!
+          wait $a && wait $b && wait $c
   deploy:
     needs: check
     runs-on: ubuntu-latest
