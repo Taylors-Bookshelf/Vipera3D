@@ -20,13 +20,14 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - name: Give this version its own address, so nobody ends up with half an old game
         run: |
           v="$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}"
-          sed -i "s/^export const BUILD = .*/export const BUILD = '$v';/" vipera/js/release.js
+          sed -i "s/^export const BUILD = .*/export const BUILD = '$v', VERSION = '$(git rev-list --count HEAD)';/" vipera/js/release.js
           mv vipera/js "vipera/js-$v"; mv vipera/daily.css "vipera/daily-$v.css"
           sed -i "s#\"js/main.js\"#\"js-$v/main.js\"#; s#\"daily.css\"#\"daily-$v.css\"#" vipera/index.html
-          grep -q "js-$v/main.js" vipera/index.html && grep -q "daily-$v.css" vipera/index.html && grep -q "$v" "vipera/js-$v/release.js"
+          grep -q "js-$v/main.js" vipera/index.html && grep -q "daily-$v.css" vipera/index.html && grep -Eq "BUILD = '$v', VERSION = '[0-9]+'" "vipera/js-$v/release.js"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with: { path: vipera }

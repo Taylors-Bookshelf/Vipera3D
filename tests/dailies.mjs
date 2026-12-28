@@ -26,11 +26,15 @@ each('burrow', (p, i) => {
 });
 each('maze', (p, i) => {
   const day = 'Maze ' + (i + 1); for (let c = 0; c < p.w * p.h; c++) for (let d = 0; d < 4; d++) if (p.open[c] >> d & 1) { const x = beside(p, c, d); ok(x >= 0 && p.open[x] >> (d + 2) % 4 & 1, day + ': paths open both ways'); }
-  // Walk the shortest way: every step is through an opening, it ends at the gate, and all the eggs are eaten on the way.
-  const best = maze.best(p), w = best.cells; let got = 0; for (let k = 1; k < w.length; k++) { ok(maze.sides(p, w[k - 1], got).some(d => beside(p, w[k - 1], d) === w[k]), day + ': the way is open'); const g = p.eggs.indexOf(w[k]); if (g >= 0) got |= 1 << g; } ok(w.at(-1) === p.exit && got === maze.all(p), day + ': the shortest way gets every egg and leaves');
-  ok(new Set([p.start, p.exit, ...p.eggs]).size === p.eggs.length + 2 && best.steps >= 10, `${day}: worth doing (${best.steps})`);
-  // You can back up from anywhere, so nobody can get stuck as long as every square can be reached.
-  const seen = new Set([p.start]); for (const c of seen) for (const d of maze.sides(p, c, maze.all(p))) seen.add(beside(p, c, d)); ok(seen.size === p.open.filter(o => o).length, `${day}: every square can be reached`); row(`${day}: shortest ${best.steps} squares`);
+  // Walk the best way: every step is allowed, the turns add up, it ends at the gate, and all the eggs are eaten on the way.
+  const best = maze.solve(p), w = best.cells; let got = 0, d0 = -1, turns = 0; for (let k = 1; k < w.length; k++) { const d = heading(p, w[k - 1], w[k]); ok(maze.ways(p, w[k - 1], d0, got).includes(d), day + ': the way is open'); if (d0 >= 0 && d !== d0) turns++; d0 = d; const g = p.eggs.indexOf(w[k]); if (g >= 0) got |= 1 << g; } ok(w.at(-1) === p.exit && got === maze.all(p) && turns === best.turns && (!p.par || p.par === turns), day + ': the best way gets every egg, leaves, and has the turns it says');
+  ok(new Set([p.start, p.exit, ...p.eggs]).size === p.eggs.length + 2 && turns >= 5, `${day}: worth doing (${turns})`);
+  // The snake can't turn round, so from every square, heading and set of eggs you can get to, there has to be a way on and a way out.
+  const key = (c, d, m) => (c * 5 + d + 1) * 64 + m, seen = new Set([key(p.start, -1, 0)]), q = [[p.start, -1, 0]], from = new Map(), won = []; let traps = 0, few = Infinity;
+  for (const [c, d, m] of q) { if (c === p.exit) { won.push(key(c, d, m)); continue; } let on = 0; for (let e = 0; e < 4; e++) { if (!(p.open[c] >> e & 1) || d >= 0 && e === (d + 2) % 4) continue; const x = beside(p, c, e); if (x === p.exit && m !== (1 << p.eggs.length) - 1) continue; on++; const g = p.eggs.indexOf(x), t = g >= 0 ? m | 1 << g : m, k = key(x, e, t); (from.get(k) || from.set(k, []).get(k)).push(key(c, d, m)); if (!seen.has(k)) { seen.add(k); q.push([x, e, t]); } } if (!on) traps++; }
+  const live = new Set(won), st = [...won]; while (st.length) for (const k of from.get(st.pop()) || []) if (!live.has(k)) { live.add(k); st.push(k); } ok(!traps && live.size === seen.size, `${day}: nobody can get stuck (${traps} dead ends, ${seen.size - live.size} lost positions)`);
+  // Fewest turns again, counted another way: spread out one turn at a time, sliding as far as you like in between.
+  { let edge = q.length ? [[p.start, -1, 0]] : []; const done = new Set(); for (let t = 0; edge.length && few === Infinity; t++) { const next = []; for (const [c0, h, m0] of edge) for (const e of maze.ways(p, c0, h, m0)) { if (e === h) continue; let c = c0, m = m0; while (maze.open(p, c, e, m)) { c = beside(p, c, e); const g = p.eggs.indexOf(c); if (g >= 0) m |= 1 << g; if (c === p.exit) { few = Math.min(few, t); break; } const k = key(c, e, m); if (!done.has(k)) { done.add(k); next.push([c, e, m]); } } } edge = next; } } ok(few === turns, `${day}: fewest turns is ${few}, not ${turns}`); row(`${day}: ${turns} turns, ${best.steps} squares`);
 });
 for (let day = 1; day <= 1200; day++) { if (!mine(day)) continue;
   const T = run.track(day), a = run.driver(T), b = run.driver(T, 0.4, day), c = run.replay(T, a.steer); ok(a.done && a.bumps.length === 0, `Run ${day}: the clear line touches nothing (${a.bumps.length} bumps)`); ok(c.ms === a.ms && c.x === a.x && c.food.size === a.food.size, `Run ${day}: ghost repeats the run exactly`);
@@ -39,6 +43,7 @@ for (let day = 1; day <= 1200; day++) { if (!mine(day)) continue;
   const code = run.encode({ kind: 'run', day, name: 'Jo', skin: 'emerald', steer: b.steer }), d = run.decode('https://x.y/#' + code + ' hi'); ok(d && d.ms === b.ms && d.name === 'Jo', `Run ${day}: link carries the ghost`); ok(T.rocks.length > 30 && T.food.length > 60, `Run ${day}: enough on the track`);
   row(`Run ${day}: world ${T.world}, ${T.rocks.length} obstacles, level ${run.levelOf(day).toFixed(2)}, clean ${(a.ms / 1000).toFixed(3)} s (${(a.top / 120).toFixed(1)} s flat out), sloppy ${(b.ms / 1000).toFixed(3)} s with ${b.bumps.length} bumps, link ${code.length} letters`);
 }
-ok(run.decode('V1.run.3.a.emerald.AAAA')?.old, 'an old race is recognised');
+ok(run.decode('V1.run.3.a.emerald.AAAA')?.old, 'an old race is recognised'); ok(run.decode('V1.maze.3.a.41230.34')?.old, 'a maze from when time was the score is recognised');
+{ const m = run.decode(run.encode({ kind: 'maze', day: 3, name: 'Jo', ms: 41230, moves: 12 })); ok(m && !m.old && m.moves === 12 && m.ms === 41230, 'maze link'); }
 const c = run.decode(run.encode({ kind: 'coil', day: 3, name: 'Zoë <b>x', ms: 41230, moves: 40 })); ok(c.ms === 41230 && c.name === 'Zoë bx', 'puzzle link'); for (const t of ['', 'V2.run.3.a.emerald.AAAA', 'V1.run.0.a.b.c', '<script>', 'V1.coil.2.x.0.0']) ok(run.decode(t) === null, 'junk code refused: ' + t);
 console.log(bad ? bad + ' FAILED of ' + n : 'All ' + n + ' checks pass'); process.exit(bad ? 1 : 0);

@@ -3,7 +3,7 @@ import { INK, TAU, box, clamp, dot, lerp, mix, snake, word } from './paint2d.js'
 import * as run from './run.js';
 import { clock } from './runview.js';
 import { seeded } from './sim.js';
-const NAME = { coil: 'Coil', burrow: 'Burrow', maze: 'Maze', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18], maze: [3, 7] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
+const NAME = { coil: 'Coil', burrow: 'Burrow', maze: 'Maze', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18], maze: [4, 9] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
 const WORLD = { 1: ['#12303e', '#2a6f86'], 2: ['#3a1f33', '#a0603c'], 3: ['#17143a', '#6a67a0'], 4: ['#123c46', '#3f9a66'], 5: ['#5a5a9a', '#c9a9c4'], 6: ['#a5483f', '#f2a66a'], 7: ['#2b3f94', '#8fc4f5'], 8: ['#2c1a50', '#8a5fb8'], 9: ['#2a0f1c', '#b34a2e'], 10: ['#a4539c', '#ffa9c8'], 11: ['#1f4a44', '#7fb04e'], 12: ['#1b1242', '#6b5bc4'], 13: ['#1c7390', '#e6bd84'], 14: ['#33402a', '#8aa03e'], 15: ['#130a36', '#6a48b8'] };
 // How quick each stretch was: one colour per egg.
 export const pace = (kind, legs) => legs.map((t, i) => { const s = (t - (legs[i - 1] || 0)) / 1000, [a, b] = PACE[kind]; return s <= a ? 0 : s <= b ? 1 : 2; });
@@ -39,6 +39,9 @@ export function card(r, skin) {
 }
 const times = (n, one) => n === 0 ? 'no ' + one + 's' : n + ' ' + one + (n > 1 ? 's' : ''), cap = t => t[0].toUpperCase() + t.slice(1);
 export const short = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-export const big = r => r.kind === 'run' ? clock(r.ms) : r.kind === 'burrow' ? r.moves + ' moves' : short(r.ms);
-export const lines = r => r.kind === 'run' ? [cap(`${times(r.bumps, 'bump')}, top speed held for ${(r.top / 120).toFixed(1)} s`), 'My exact line, start to finish. Gold: top speed. Red: a bump.'] : [r.kind === 'coil' ? cap(times(r.hints, 'hint')) : r.kind === 'maze' ? `${r.moves === r.par ? 'The shortest way there is' : `${r.moves} squares, shortest is ${r.par}`}, ${times(r.hints, 'hint')}` : `${r.moves === r.par ? 'The fewest possible' : 'Fewest possible is ' + r.par}. ${short(r.ms)}, ${times(r.hints, 'hint')}`, 'One band per egg: green quick, yellow steady, white slow'];
-export function caption(r, link) { const sq = r.kind === 'run' ? parts(r.day, r.steer).marks.map(k => '🟩🟨🟥'.match(/./gu)[k]).join('') : pace(r.kind, r.legs).map(k => '🟩🟨⬜'.match(/./gu)[k]).join(''); return `Vipera ${NAME[r.kind]}, day ${r.day}\n${big(r)}${r.kind === 'coil' || r.kind === 'maze' ? ', ' + times(r.hints, 'hint') : r.kind === 'run' ? ', ' + times(r.bumps, 'bump') : ` (fewest ${r.par}), ${short(r.ms)}`}\n${sq}` + (link ? '\n' + link : ''); }
+// Burrow and Maze are won on moves and turns, with the time deciding a tie. Coil and the Run are won on time.
+export const counted = kind => kind === 'burrow' ? 'moves' : kind === 'maze' ? 'turns' : '';
+export const big = r => r.kind === 'run' ? clock(r.ms) : counted(r.kind) ? r.moves + ' ' + counted(r.kind) : short(r.ms);
+export const ahead = (a, b) => counted(a.kind) && a.moves !== b.moves ? a.moves < b.moves : a.ms < b.ms;
+export const lines = r => r.kind === 'run' ? [cap(`${times(r.bumps, 'bump')}, top speed held for ${(r.top / 120).toFixed(1)} s`), 'My exact line, start to finish. Gold: top speed. Red: a bump.'] : [r.kind === 'coil' ? cap(times(r.hints, 'hint')) : `${r.moves === r.par ? 'The fewest possible' : 'Fewest possible is ' + r.par}. ${short(r.ms)}, ${times(r.hints, 'hint')}`, 'One band per egg: green quick, yellow steady, white slow'];
+export function caption(r, link) { const sq = r.kind === 'run' ? parts(r.day, r.steer).marks.map(k => '🟩🟨🟥'.match(/./gu)[k]).join('') : pace(r.kind, r.legs).map(k => '🟩🟨⬜'.match(/./gu)[k]).join(''); return `Vipera ${NAME[r.kind]}, day ${r.day}\n${big(r)}${r.kind === 'coil' ? ', ' + times(r.hints, 'hint') : r.kind === 'run' ? ', ' + times(r.bumps, 'bump') : ` (fewest ${r.par}), ${short(r.ms)}`}\n${sq}` + (link ? '\n' + link : ''); }

@@ -48,31 +48,29 @@ export const burrow = {
   },
 };
 
-// --- Maze: gather the eggs, then out by the gate as fast as you can ------------------------------------------------------
-// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never doubles back, and never stops for a junction.
+// --- Maze: gather the eggs, then out by the gate in the fewest turns ------------------------------------------------------
+// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never turns round, so a wrong way has to be walked out of.
 export const maze = {
   all: p => (1 << p.eggs.length) - 1,
   open: (p, c, d, got) => !!(p.open[c] >> d & 1) && (beside(p, c, d) !== p.exit || got === maze.all(p)),
   // Ways on from a cell when you arrived heading d (-1: anywhere).
   ways: (p, c, d, got) => [0, 1, 2, 3].filter(e => maze.open(p, c, e, got) && (d < 0 || e !== (d + 2) % 4)),
-  // Every open side of a cell. When you play, the snake can also back up the way it came, so nothing is ever closed behind you.
-  sides: (p, c, got) => maze.ways(p, c, -1, got),
-  // The shortest way from a cell to the gate by way of every egg still left, as the player moves: { steps, cells }.
-  best(p, c = p.start, got = 0) {
-    const seen = new Set([c + ',' + got]), q = [[c, got, null, 0]];
-    for (const n of q) {
-      const [k, m, , steps] = n; if (k === p.exit) { const cells = []; for (let a = n; a; a = a[2]) cells.unshift(a[0]); return { steps, cells }; }
-      for (const d of maze.sides(p, k, m)) { const x = beside(p, k, d), g = p.eggs.indexOf(x), t = g >= 0 ? m | 1 << g : m, id = x + ',' + t; if (!seen.has(id)) { seen.add(id); q.push([x, t, n, steps + 1]); } }
+  // The squares that lead from a (heading d) to b in at most `far` steps without turning round, or null. Straight on is tried
+  // first. This is how a finger's path is turned into squares. With `drawn`, a set of squares, all but one of those between must be in it.
+  hop(p, a, d, b, got, far = 2, drawn = null) {
+    const seen = new Set(); let edge = [[a, d, got, null, 0]];
+    for (let i = 0; i < far; i++) {
+      const next = [];
+      for (const n of edge) for (const e of maze.ways(p, n[0], n[1], n[2]).sort((x, y) => (y === n[1]) - (x === n[1]))) {
+        const x = beside(p, n[0], e), g = p.eggs.indexOf(x), m = [x, e, g >= 0 ? n[2] | 1 << g : n[2], n, n[4] + (drawn && !drawn.has(x) ? 1 : 0)];
+        if (x === b) { const way = []; for (let k = m; k[3]; k = k[3]) way.unshift(k[0]); return way; }
+        const id = (x * 4 + e) * 2 + m[4]; if (m[4] < 2 && !seen.has(id)) { seen.add(id); next.push(m); }
+      }
+      edge = next;
     }
     return null;
   },
-  // The squares that lead from a to b in at most `far` steps, or null. This is how a finger's path is turned into squares.
-  hop(p, a, b, got, far = 2) {
-    const from = new Map([[a, -1]]); let edge = [a];
-    for (let i = 0; i < far && !from.has(b); i++) { const next = []; for (const c of edge) for (const d of maze.sides(p, c, got)) { const x = beside(p, c, d); if (!from.has(x)) { from.set(x, c); next.push(x); } } edge = next; }
-    if (!from.has(b)) return null; const way = []; for (let c = b; c !== a; c = from.get(c)) way.unshift(c); return way;
-  },
-  // For making puzzles: the fewest turns (then cells) to the gate without ever turning round; byLength swaps the two.
+  // The fewest turns (then squares) from a cell to the gate by way of every egg still left: { turns, steps, cells }. byLength swaps the two.
   solve(p, c = p.start, d = -1, got = 0, byLength = false) {
     const best = new Map(), bins = [[[c, d, got, 0, 0, null]]];
     for (let v = 0; v < bins.length; v++) for (const n of bins[v] || []) {

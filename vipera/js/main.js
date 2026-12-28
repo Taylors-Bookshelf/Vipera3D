@@ -4,7 +4,7 @@ import { Match, buildTerrain, along, cross, dot, tangent, arc } from './sim.js';
 import { View, POWER_COLOR } from './view.js';
 import { sfx, unlock, setSound, music, prepare, sound, rush } from './audio.js';
 import { dailies } from './daily.js';
-import { UNLOCK } from './release.js';
+import { BUILD, UNLOCK, VERSION } from './release.js';
 const num = n => n.toLocaleString('en-US');
 const $ = id => document.getElementById(id), show = (id, on = true) => $(id).classList.toggle('hide', !on);
 const text = (id, t) => { const e = $(id); if (e.textContent !== String(t)) e.textContent = t; };
@@ -17,7 +17,7 @@ try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { ...save, 
   for (const k of C.GONE_TWEAKS) delete save.tweaks[k];
   // Saves from before there were 45 levels: each of the 15 arenas counts as the three levels that replaced it. The food look used to be a tweak.
   if (s && s.beat === undefined) { save.beat = (C.clamp(s.unlocked || 1, 1, 15) - 1) * C.EACH; save.level = save.beat + 1; save.food = 'bugs'; } } catch { }
-const T = C.TUNE; Object.assign(T, save.tweaks);              // the live numbers the whole game reads
+const T = C.TUNE, tuned = () => Object.assign(T, save.master ? save.tweaks : C.TWEAKS); tuned();              // the live numbers the whole game reads. Tweaks only count on a device where they've been opened (see below)
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
 const reached = () => trial.reach || Math.min(C.LEVELS, save.beat + 1), worldName = n => C.ARENAS[C.worldOf(n) - 1], landOf = n => buildTerrain(C.worldOf(n), (n - 1) % C.EACH);
 const skin = () => C.SKINS.find(s => s.id === save.skin) || C.SKINS[0];
@@ -48,7 +48,7 @@ function start(stage, isTest = false) {
   if (!isTest) save.level = stage; test = isTest || stage > save.beat + 1; mode = 'play'; floats = []; stick = null; over = 0; lastTick = 0; hitstop = 0; hold = false;
   match = new Match({ stage, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H }); smashed = false; if (save.perks.shield) match.player.power.armor = C.SHIELD_START + INTRO;
   view.setMatch(match); match.freeze = intro = INTRO; view.zoom = 3.2;
-  for (const s of ['menu', 'result', 'shop', 'pause', 'levels']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
+  for (const s of ['menu', 'result', 'shop', 'pause', 'levels', 'soundPop']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
   teach = save.played < 3; sayT = 0; $('say').classList.remove('on'); greet(stage);
   if (!test) { save.played++; store(); }
 }
@@ -71,7 +71,7 @@ addEventListener('pointermove', e => {
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (stick && e.pointerId === stick.id) stick = null; });
 const KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 for (const t of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(t, unlock, true);
-addEventListener('keydown', e => { if (KEYS[e.code] && e.target.type !== 'range') { keys[e.code] = 1; if (mode === 'play') e.preventDefault(); } if (e.code === 'Escape') tweaking() ? closeTweaks() : mode === 'play' ? pause() : mode === 'paused' && resume(); });
+addEventListener('keydown', e => { if (KEYS[e.code] && e.target.type !== 'range') { keys[e.code] = 1; if (mode === 'play') e.preventDefault(); } if (e.code === 'Escape') !$('soundPop').classList.contains('hide') ? soundPop(false) : tweaking() ? closeTweaks() : mode === 'play' ? pause() : mode === 'paused' && resume(); });
 addEventListener('keyup', e => { delete keys[e.code]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; });
 addEventListener('contextmenu', e => e.preventDefault());
 let keyHeld = 0;                                           // a tapped key nudges, a held one turns fully
@@ -144,9 +144,16 @@ function results() {
 // --- HUD -----------------------------------------------------------------------------------
 const POWER_ICON = { speed: 'M13.800 2 5 13.500h5.400L9 22l9.500-12.200h-5.600z', armor: 'M12 2l8 2.800v6.700c0 5-3.400 8.700-8 10.500-4.600-1.800-8-5.500-8-10.500V4.800z', magnet: 'M4 3h5v8.500a3 3 0 0 0 6 0V3h5v8.500a8 8 0 0 1-16 0z' };
 let slowHud = 0;
+// The last 20 seconds are counted in big numbers under the time bar. The last 10 are bigger still, and the screen gets a red edge.
+let counted = 0;
+function countdown(n, boss) {
+  if (n === counted) return; counted = n; const h = $('hud').classList; h.toggle('soon', n > 0); h.toggle('final', n > 0 && n <= 10); h.toggle('showdown', boss); if (!n) return;
+  text('count', n); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('count').animate?.([{ transform: `scale(${n <= 10 ? 1.3 : 1.12})` }, { transform: 'none' }], { duration: n <= 10 ? 380 : 260, easing: 'ease-out' });
+}
 function hud(dt) {
   const m = match, me = m.player, boss = m.phase === 'boss', total = boss ? m.bossTime : m.huntTime, t = Math.max(0, m.time);
-  text('lvlN', me.level); $('fill').style.transform = `scaleX(${t / total})`; text('clock', Math.floor(Math.ceil(t) / 60) + ':' + String(Math.ceil(t) % 60).padStart(2, '0')); $('bar').classList.toggle('low', t <= 10);
+  text('lvlN', me.level); $('fill').style.transform = `scaleX(${t / total})`; text('clock', Math.floor(Math.ceil(t) / 60) + ':' + String(Math.ceil(t) % 60).padStart(2, '0')); $('bar').classList.toggle('low', t <= 10); $('bar').classList.toggle('boss', boss);
+  countdown(mode === 'play' && m.freeze <= 0 && t > 0 && t <= 20 ? Math.ceil(t) : 0, boss);
   if (mode === 'play' && t <= 10 && t > 0 && Math.ceil(t) !== lastTick && m.freeze <= 0) { lastTick = Math.ceil(t); sfx.tick(); if (lastTick === 10 && !boss) { const lead = m.leader === me; say(lead ? 'You lead!' : '10 seconds!', lead ? 'Hold on to meet the boss.' : m.leader.name + ' is ahead by ' + (m.leader.level - me.level) + '.', 2); } }
   if (boss) { const b = m.boss, top = Math.max(b.full, b.level, me.level); text('bosstext', `Boss ${b.alive ? b.level : 0} · You ${me.level}`); $('bossfill').style.width = (b.alive ? b.level / top * 100 : 0) + '%'; $('youmark').style.left = me.level / top * 100 + '%'; }
   const pw = $('power'), on = C.POWERS.filter(k => me.power[k] > 0 && me.power[k] < 1e3); if (pw.dataset.k !== on.join()) { pw.dataset.k = on.join(); pw.replaceChildren(...on.map(k => { const d = document.createElement('div'), n = document.createElement('span'), i = document.createElement('i'); i.style.background = POWER_COLOR[k]; d.style.setProperty('--c', POWER_COLOR[k]); d.innerHTML = `<svg viewBox="0 0 24 24"><path d="${POWER_ICON[k]}"/></svg>`; d.append(n, i); return d; })); }
@@ -204,9 +211,20 @@ function advance(dt, real = dt) {
 }
 
 // --- Screens -------------------------------------------------------------------------------
-let backTo = 'menu';
-function pause(settings) { closeTweaks(); backTo = settings ? 'menu' : 'play'; mode = 'paused'; stick = null; text('pauseT', settings ? 'Sound' : 'Paused'); $('resume').textContent = settings ? 'Done' : 'Resume'; show('quit', !settings); show('pauseTweak', !settings); show('pause'); paintSound(); tune(0.8); }
-function resume() { mode = backTo; show('pause', false); prev = performance.now(); tune(mode === 'menu' ? 0.75 : 1); }
+const mixer = document.querySelector('.mixer');              // one set of sound controls, used by the pause card and the pop-out
+function pause() { closeTweaks(); mode = 'paused'; stick = null; $('pauseMix').append(mixer); show('pause'); paintSound(); tune(0.8); }
+function resume() { mode = 'play'; show('pause', false); prev = performance.now(); tune(1); }
+// The sound button on the home screen opens a small card. Tapping anywhere outside it closes it again.
+function soundPop(on = true) {
+  taps = 0; $('soundBtn').setAttribute('aria-expanded', on); if (!on) { show('soundPop', false); return; }
+  text('master', ''); $('master').before(mixer); paintSound(); show('soundPop'); const r = $('soundBtn').getBoundingClientRect(), c = $('soundPop').firstElementChild; c.style.top = r.bottom + 16 + 'px'; c.style.left = Math.max(12, r.left - 6) + 'px'; c.style.setProperty('--tip', r.left + r.width / 2 - Math.max(12, r.left - 6) - 11 + 'px');
+}
+// Tweaks are for the person making the game. In the sound pop-out, switching Music off and on three times in a row opens them on this device.
+let taps = 0;
+function secret() { if ($('soundPop').classList.contains('hide') || save.master || ++taps < 6) return; master(true); text('master', 'Welcome, game master. Tweaks are open.'); sfx.chest(); }
+function master(on) {
+  save.master = on; store(); document.body.classList.toggle('master', on); tuned(); Object.assign(trial, { skin: null, up: null, safe: false, reach: 0 }); match?.retune();
+}
 // Two channels, each with a slider and an on/off switch. Moving a slider switches its channel back on.
 const CHANNELS = [['vol', 'mute', 'volume', 'muted'], ['mus', 'musMute', 'music', 'musicMuted']];
 function paintSound() {
@@ -215,9 +233,9 @@ function paintSound() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 const click = (id, f) => $(id).addEventListener('click', e => { unlock(); sfx.click(); f(e); });
-click('play', levels); click('levelsX', () => show('levels', false)); click('pauseBtn', () => mode === 'play' && pause()); click('resume', resume); click('quit', () => travel(save.level, menu)); click('soundBtn', () => pause(true));
+click('play', levels); click('levelsX', () => show('levels', false)); click('pauseBtn', () => mode === 'play' && pause()); click('resume', resume); click('quit', () => travel(save.level, menu)); click('soundBtn', () => soundPop()); $('soundPop').addEventListener('click', e => { if (e.target === $('soundPop')) soundPop(false); });
 click('again', () => { const a = test ? match.stage : save.level, t = test; travel(a, () => start(a, t)); }); click('resMenu', () => travel(save.level, menu)); click('resShop', shop); click('shopBtn', shop); click('shopX', () => { show('shop', false); paintMenu(); });
-for (const [a, b, vol, off] of CHANNELS) { click(b, () => { save[off] = !save[off]; store(); paintSound(); }); $(a).addEventListener('input', e => { save[vol] = +e.target.value; save[off] = false; store(); paintSound(); }); } $('vol').addEventListener('change', () => sfx.drop());
+for (const [a, b, vol, off] of CHANNELS) { click(b, () => { save[off] = !save[off]; store(); paintSound(); if (b === 'musMute') secret(); else taps = 0; }); $(a).addEventListener('input', e => { taps = 0; save[vol] = +e.target.value; save[off] = false; store(); paintSound(); }); } $('vol').addEventListener('change', () => sfx.drop());
 
 const reskin = s => { match.player.skin = s; const x = view.meshes.get(match.player); if (x) { view.scene.remove(x.group); x.dispose(); view.meshes.delete(match.player); } };
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
@@ -298,6 +316,7 @@ cheat('dropAll', () => Object.keys(DROPS).forEach((k, i) => match.dropPower(k, (
 for (const [id, n] of [['less', -10], ['more', 10], ['lots', 50]]) cheat(id, s => { s.level = C.clamp(s.level + n, 1, 600); s.peak = Math.max(s.peak, s.level); s.resize(); match.rank(); });
 cheat('toBoss', () => { match.skipToBoss(); closeTweaks(); });
 click('tweakBtn', openTweaks); click('hudTweak', () => playing() && (tweaking() ? closeTweaks() : openTweaks())); click('tweakX', closeTweaks); click('pauseTweak', () => { resume(); openTweaks(); });
+click('tweakHide', () => { const playing2 = playing(); if (trial.skin) reskin(skin()); if (trial.safe) match.player.power.armor = 0; master(false); closeTweaks(); if (playing2) match.setUpgrades(save.up); paintMenu(); });
 click('tweakReset', () => { save.tweaks = { ...C.TWEAKS }; Object.assign(T, save.tweaks); trial.safe = false; trial.reach = 0; match.player.power.armor = Math.min(match.player.power.armor, T.power); if (trial.skin) { trial.skin = null; reskin(skin()); } store(); match.retune(); setStats(null); tweaks(); });
 
 // Tweaks live only on the device they were made on, so this turns them into a message you can send.
@@ -315,11 +334,12 @@ click('tweakSend', async () => {
 // --- Dailies -------------------------------------------------------------------------------------
 let cut = false;                                           // a friend's link can arrive in the middle of a round, which ends it
 const daily = dailies({ level: reached, shop, save, store, el, sfx, rush, unlock, view, skin, music: back => music('world', back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
-  enter: () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
+  enter: () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels', 'soundPop']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
   curtain: (name, f) => { text('load', name + '…'); show('load'); setTimeout(() => { f(); show('load', false); }, 60); },
   leave: used => { prev = performance.now(); if (used || cut) { cut = false; travel(save.level, menu); } else { mode = 'menu'; show('menu'); paintMenu(); } } });
 click('dailyBtn', () => daily.hub());
 
+document.body.classList.toggle('master', !!save.master); for (const e of document.querySelectorAll('.ver')) e.textContent = `Version ${VERSION}, ${new Date(BUILD.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
 resize(); paintSound(); view.foodLook = C.FOODS.some(f => f.id === save.food) ? save.food : 'bugs'; view.trail = save.perks.trail; menu(); view.update(match, 0.001, 0);        // build every shader while the loading text is still up
 show('load', false); prev = performance.now(); requestAnimationFrame(tick); setTimeout(prepare, 400); daily.arrive();
 window.vipera = { daily, get match() { return match; }, get mode() { return mode; }, view, start, resume, save, advance, C, sound, trial, get test() { return test; }, get hold() { return hold; } };   // for testing from the console
