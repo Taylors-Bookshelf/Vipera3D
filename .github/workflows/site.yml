@@ -1,0 +1,32 @@
+# Every push to main checks the rules and every daily, then puts the game online.
+name: Site
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the game rules and every daily
+        run: node tests/rules.mjs && node tests/dailies.mjs
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Give this version its own address, so nobody ends up with half an old game
+        run: |
+          v="$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}"
+          sed -i "s/^export const BUILD = .*/export const BUILD = '$v';/" vipera/js/release.js
+          mv vipera/js "vipera/js-$v"; mv vipera/daily.css "vipera/daily-$v.css"
+          sed -i "s#\"js/main.js\"#\"js-$v/main.js\"#; s#\"daily.css\"#\"daily-$v.css\"#" vipera/index.html
+          grep -q "js-$v/main.js" vipera/index.html && grep -q "daily-$v.css" vipera/index.html && grep -q "$v" "vipera/js-$v/release.js"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: vipera }
+      - id: pages
+        uses: actions/deploy-pages@v5

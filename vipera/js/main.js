@@ -1,0 +1,278 @@
+// Game flow, controls, HUD, shop, tweaks and saving.
+import * as C from './config.js';
+import { Match, buildTerrain, along, cross, dot, tangent, arc } from './sim.js';
+import { View, POWER_COLOR } from './view.js';
+import { FOODS } from './themes.js';
+import { sfx, unlock, setSound, music, prepare, sound, rush } from './audio.js';
+import { dailies } from './daily.js';
+import { SCALES } from './release.js';
+const num = n => n.toLocaleString('en-US');
+const $ = id => document.getElementById(id), show = (id, on = true) => $(id).classList.toggle('hide', !on);
+const text = (id, t) => { const e = $(id); if (e.textContent !== String(t)) e.textContent = t; };
+
+// --- Save ----------------------------------------------------------------------------------
+const KEY = 'vipera3d.save', fresh = { coins: 0, unlocked: 1, arena: 1, up: Object.fromEntries(Object.keys(C.UPGRADES).map(k => [k, 0])), owned: ['emerald'], skin: 'emerald', food: null, volume: 70, muted: false, music: 60, musicMuted: false, played: 0, tweaks: { ...C.TWEAKS }, tv: C.TWEAKS_VERSION };
+let save = structuredClone(fresh);
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { ...save, ...s, up: { ...save.up, ...s.up }, tweaks: { ...save.tweaks, ...s.tweaks }, tv: C.TWEAKS_VERSION };
+  if (s && (s.tv || 1) < C.TWEAKS_VERSION) for (const k in C.OLD_TWEAKS) if (save.tweaks[k] === C.OLD_TWEAKS[k]) save.tweaks[k] = C.TWEAKS[k]; } catch { }
+const T = C.TUNE; Object.assign(T, save.tweaks);              // the live numbers the whole game reads
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
+const skin = () => C.SKINS.find(s => s.id === save.skin) || C.SKINS[0];
+
+// --- State ---------------------------------------------------------------------------------
+const view = new View($('gl')), lab = $('labels'), g2 = lab.getContext('2d');
+let W = 1, H = 1, dpr = 1, phone = false, mode = 'menu', match, test = false, clock = 0, over = 0, floats = [], sayT = 0, lastTick = 0, intro = 0, hitstop = 0, hold = false;
+function resize() { W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2); phone = Math.min(W, H) < 560; lab.width = W * dpr; lab.height = H * dpr; view.resize(W, H); match?.setAspect(W / H); makeRoom(); }
+addEventListener('resize', resize);
+
+// Building a planet takes a moment, so a curtain names it while it's put together. A planet already on show starts at once.
+let loading = 0;
+function travel(arena, f) {
+  if (view.arena === arena) return f(); if (loading) return; loading = 1; text('load', C.ARENAS[arena - 1] + '…'); show('load');
+  setTimeout(() => { f(); view.update(match, 0.001, clock); loading = 0; show('load', false); prev = performance.now(); }, 60);
+}
+const trial = { skin: null, up: null, safe: false };       // the Tweaks panel's loaner snake: test rounds only, never saved
+// Trying something the shop or the rules don't give you turns the round you're in into a test round.
+function makeTest() { if (test || mode === 'menu') return; test = true; show('testing'); }
+const tune = back => music(mode !== 'menu' && match.phase === 'boss' && !match.result ? 'boss' : 'world', back);
+function start(arena, isTest = false) {
+  test = isTest; mode = 'play'; floats = []; stick = null; over = 0; lastTick = 0; hitstop = 0; hold = false;
+  match = new Match({ arena, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H });
+  view.setMatch(match); match.freeze = 1.1; intro = 1.1; view.zoom = 3.2;
+  for (const s of ['menu', 'result', 'shop', 'pause']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
+  say(save.played < 3 ? 'Hold and drag to steer' : test ? 'Test round: arena ' + arena : 'Be the biggest!', save.played < 3 ? 'Green levels are food. Red levels eat you.' : '', 3.6);
+  if (!isTest) { save.played++; store(); }
+}
+function menu() {
+  mode = 'menu'; hold = false; for (const s of ['hud', 'result', 'pause', 'shop']) show(s, false); closeTweaks(); show('menu');
+  match = new Match({ arena: save.arena, skin: skin(), aspect: W / H, autoplay: true }); view.setMatch(match); view.zoom = W > H ? 2.5 : 2; paintMenu(); tune(0.75);
+}
+function paintMenu() {
+  save.arena = C.clamp(save.arena, 1, save.unlocked); text('bank', num(save.coins)); text('arenaN', 'Arena ' + save.arena);
+  text('arenaT', C.ARENAS[save.arena - 1]);
+  $('prev').disabled = save.arena <= 1; $('next').disabled = save.arena >= save.unlocked;
+}
+function say(t, sub = '', time = 1.6) { const e = $('say'); e.textContent = t; if (sub) { const s = document.createElement('small'); s.textContent = sub; e.append(s); } e.classList.add('on'); sayT = time; }
+
+// --- Controls: floating stick anywhere, or arrow keys / WASD -------------------------------
+let stick = null; const keys = {};
+lab.parentElement.addEventListener('pointerdown', e => { unlock(); if (mode !== 'play' || stick) return; stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, max: T.stick * (e.pointerType === 'mouse' ? Math.min(C.STICK.mouse, Math.min(W, H) * 0.22) : C.STICK.touch) }; try { $('gl').setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
+addEventListener('pointermove', e => {
+  if (!stick || e.pointerId !== stick.id) return; stick.x = e.clientX; stick.y = e.clientY;
+  const dx = stick.x - stick.x0, dy = stick.y - stick.y0, d = Math.hypot(dx, dy), max = stick.max; if (d > max) { stick.x0 += dx * (1 - max / d); stick.y0 += dy * (1 - max / d); }   // the base trails the thumb
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (stick && e.pointerId === stick.id) stick = null; });
+const KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
+for (const t of ['pointerup', 'click', 'keydown']) addEventListener(t, unlock, true);
+addEventListener('keydown', e => { if (KEYS[e.code] && e.target.type !== 'range') { keys[e.code] = 1; if (mode === 'play') e.preventDefault(); } if (e.code === 'Escape') tweaking() ? closeTweaks() : mode === 'play' ? pause() : mode === 'paused' && resume(); });
+addEventListener('keyup', e => { delete keys[e.code]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; });
+addEventListener('contextmenu', e => e.preventDefault());
+let keyHeld = 0;                                           // a tapped key nudges, a held one turns fully
+function steerPlayer(dt) {
+  const K = C.STICK, s = match.player; let x = 0, y = 0, push = 1;
+  if (stick) { x = stick.x - stick.x0; y = stick.y0 - stick.y; const t = (Math.hypot(x, y) - K.dead) / (stick.max * 0.94 - K.dead); if (t < 0) x = y = 0; push = C.lerp(K.gentle, 1, Math.min(1, t) ** K.curve); }
+  if (!x && !y) { for (const k in keys) { x += KEYS[k][0]; y += KEYS[k][1]; } if (x || y) push = C.lerp(0.3, 1, Math.min(1, keyHeld += dt / K.keyTime)); else keyHeld = 0; }
+  if (!x && !y) { s.dir = null; return; }
+  s.push = push;
+  const r = cross(s.up, s.p); s.dir = tangent([0, 1, 2].map(k => r[k] * x + s.up[k] * y), s.p);
+}
+
+// --- Events from the rules → sound, particles, messages --------------------------------------
+function float(p, alt, t, color, size = 22) { floats.push({ p: [...p], alt, t, color, size, age: 0 }); }
+let gain = 0, gainT = 0;
+function react() {
+  const me = match.player, live = mode === 'play' || mode === 'over', near = s => view.project(s.p, s.alt + 1);
+  for (const e of match.events) {
+    const mine = live && (e.s === me || e.a === me), on = (e.s || e.a) && near(e.b || e.s || e.a);
+    if (e.type === 'food' || e.type === 'drop') { if (live) { for (let i = 0; i < 3; i++) view.spark(me.p, me.alt + me.r, e.type === 'food' ? '#eafff4' : view.meats(me.skin)[0]); sfx[e.type](); gain++; gainT = 0.45; } }
+    else if (e.type === 'bite' || e.type === 'kill') {
+      if (on) view.burst(e.a.p, e.a.alt, e.b.skin.colors, e.type === 'kill' ? 26 : Math.min(18, 5 + e.lost), 8 + e.a.r * 2);
+      if (on) { view.ring(e.b.p, 3 + e.b.r * (e.type === 'kill' ? 4 : 2), e.type === 'kill' ? '#ffd76a' : '#ffffff', e.b.alt + 0.3); }
+      if (!live) continue;
+      if (e.b === me) { sfx.hurt(); view.shake = 1; if (navigator.vibrate) try { navigator.vibrate(e.type === 'kill' ? 120 : 40); } catch { } if (e.type === 'bite') float(me.p, 3, '−' + e.lost, '#ff5b4d', 30); }
+      else if (mine) { sfx[e.type](); if (e.type === 'kill' || e.lost > 5) { view.shake = Math.max(view.shake, 0.5); hitstop = 0.05; float(e.b.p, 3, e.type === 'kill' ? (e.b.boss ? 'Boss down!' : 'Ate ' + e.b.name + '!') : 'Chomp! ' + e.lost, '#ffd23f', 24); } }
+      if (e.ram && e.b === me) say('Grazed!', 'The boss is dazed. Go for its rattle.', 2);
+      if (e.type === 'bite' && e.b.boss && e.lost >= 3) say('Boss bitten!', 'Eat the pieces and go again.', 1.6);
+    }
+    else if (e.type === 'block') { if (live && e.s === me && me.power.armor > 0) { sfx.bounce(); float(me.p, 5 + me.r * 3, 'Blocked!', POWER_COLOR.armor, 24); view.ring(me.p, 5 + me.r * 3, POWER_COLOR.armor); } }
+    else if (e.type === 'bounce') { if (mine) { sfx.bounce(); view.shake = Math.max(view.shake, 0.35); } if (on) view.burst(e.s.p, e.s.alt, ['#ffffff', '#ffe9a8'], 6, 6); }
+    else if (e.type === 'land') { if (mine) sfx.land(); if (on) { view.burst(e.s.p, 0, [view.landing, '#ffffff'], 10, 6); view.ring(e.s.p, 3 + e.s.r * 2, view.landing); } }
+    else if (e.type === 'power') { if (mine) { sfx[e.kind](); float(me.p, 4, { speed: 'Speed!', armor: 'Armor!', magnet: 'Magnet!' }[e.kind], POWER_COLOR[e.kind], 26); } if (on) view.burst(e.s.p, 0, [POWER_COLOR[e.kind], '#ffffff'], 14, 9); if (on) view.ring(e.s.p, 6 + e.s.r * 2, POWER_COLOR[e.kind]); }
+    else if (e.type === 'powerEnd') { if (live) sfx.powerEnd(); }
+    else if (e.type === 'poof') { if (near(e.s)) view.burst(e.s.p, 0, [e.s.skin.colors[0], '#ffffff'], 16, 8); }
+    else if (live && e.type === 'boss') { sfx.boss(); music('boss', 1, 0.9); view.shake = 1; show('bossbar'); say('Final showdown', match.player.level > match.boss.level ? 'You are bigger. Catch it and eat it!' : 'Dodge the charge, snap off its rattle, outgrow it, then eat it.', 4.2); }
+    else if (live && (e.type === 'windup' || e.type === 'charge')) sfx[e.type]();
+    else if (live && (e.type === 'victory' || e.type === 'defeat')) { sfx[e.type](); music(null); over = e.type === 'victory' ? 1.7 : 1.3; mode = 'over'; stick = null; bank(); }
+  }
+  match.events.length = 0;
+}
+let news = '';
+function bank() {
+  const r = match.result; news = ''; if (test) return; save.coins += r.coins;
+  if (r.won && match.arena === save.unlocked && save.unlocked < 15) { save.unlocked++; save.arena = save.unlocked; const s = C.SKINS.filter(s => s.arena === save.unlocked).map(s => s.name); news = 'Arena ' + save.unlocked + ' unlocked.' + (s.length ? ' New skin in the shop: ' + s.join(', ') + '.' : ''); }
+  store();
+}
+function results() {
+  const r = match.result; show('hud', false); show('result'); closeTweaks(); tune(0.7);
+  const why0 = { killed: ['Arena ' + match.arena + ' cleared!', 'You took down the boss in ' + Math.ceil(r.time) + (r.time > 1 ? ' seconds.' : ' second.')], outgrew: ['Arena ' + match.arena + ' cleared!', 'You ended up bigger than the boss. Take its head next time for up to double the bounty.'],
+    eaten: ['Eaten!', (r.killer ? r.killer.name : 'A rival') + ' got you, at level ' + (r.killer?.level || '?') + '.'], outgrown: ['So close!', (r.leader?.name || 'A rival') + ' finished bigger, at level ' + (r.leader?.level || '?') + '. Be the biggest at 0:00 to face the boss.'],
+    boss: ['The boss got you', 'Wait for the charge, sidestep, then go for its rattle.'], time: ['Out of time', 'The boss was still bigger than you.'] }[r.why];
+  if (r.rank === 1 && r.why === 'outgrown') why0[0] = 'Time!';
+  text('resT', why0[0]); text('resP', why0[1] + (news ? ' ' + news : '') + (test ? ' Test round: nothing was saved.' : ''));
+  const boxes = [['Best level', r.level], ['Snakes eaten', r.kills]]; if (!r.won && match.phase === 'hunt') boxes.splice(1, 0, ['Place', '#' + r.rank]);
+  const extra = r.coins - r.loot - r.bounty, why = [[r.loot, 'snake pieces'], [r.bounty, 'boss bounty'], [extra, 'Trophy hunter']].filter(x => x[0] > 0);
+  $('earn').replaceChildren(el('div', 'num', el('i', 'coin'), (r.coins ? '+' : '') + num(r.coins)), el('small', '', r.coins ? why.map(([n, t]) => num(n) + ' ' + t).join(' + ') : 'Bite snakes and eat the pieces to earn coins.'));
+  $('resN').replaceChildren(...boxes.map(([k, v]) => { const d = document.createElement('div'), b = document.createElement('span'); b.className = 'num'; b.textContent = v; d.append(b, k); return d; }));
+  $('again').textContent = r.won && !test && match.arena < 15 ? 'Next arena' : 'Play again';
+}
+
+// --- HUD -----------------------------------------------------------------------------------
+const POWER_ICON = { speed: 'M13.800 2 5 13.500h5.400L9 22l9.500-12.200h-5.600z', armor: 'M12 2l8 2.800v6.700c0 5-3.400 8.700-8 10.500-4.600-1.800-8-5.500-8-10.500V4.800z', magnet: 'M4 3h5v8.500a3 3 0 0 0 6 0V3h5v8.500a8 8 0 0 1-16 0z' };
+let slowHud = 0;
+function hud(dt) {
+  const m = match, me = m.player, boss = m.phase === 'boss', total = boss ? m.bossTime : m.huntTime, t = Math.max(0, m.time);
+  text('lvlN', me.level); $('fill').style.transform = `scaleX(${t / total})`; text('clock', Math.floor(Math.ceil(t) / 60) + ':' + String(Math.ceil(t) % 60).padStart(2, '0')); $('bar').classList.toggle('low', t <= 10);
+  if (mode === 'play' && t <= 10 && t > 0 && Math.ceil(t) !== lastTick && m.freeze <= 0) { lastTick = Math.ceil(t); sfx.tick(); if (lastTick === 10 && !boss) { const lead = m.leader === me; say(lead ? 'You lead!' : '10 seconds!', lead ? 'Hold on to meet the boss.' : m.leader.name + ' is ahead by ' + (m.leader.level - me.level) + '.', 2); } }
+  if (boss) { const b = m.boss, top = Math.max(b.full, b.level, me.level); text('bosstext', `Boss ${b.alive ? b.level : 0} · You ${me.level}`); $('bossfill').style.width = (b.alive ? b.level / top * 100 : 0) + '%'; $('youmark').style.left = me.level / top * 100 + '%'; }
+  const pw = $('power'), on = C.POWERS.filter(k => me.power[k] > 0 && me.power[k] < 1e3); if (pw.dataset.k !== on.join()) { pw.dataset.k = on.join(); pw.replaceChildren(...on.map(k => { const d = document.createElement('div'), n = document.createElement('span'), i = document.createElement('i'); i.style.background = POWER_COLOR[k]; d.style.setProperty('--c', POWER_COLOR[k]); d.innerHTML = `<svg viewBox="0 0 24 24"><path d="${POWER_ICON[k]}"/></svg>`; d.append(n, i); return d; })); }
+  on.forEach((k, i) => { const d = pw.children[i]; d.children[1].textContent = Math.ceil(me.power[k]); d.classList.toggle('low', me.power[k] < 3); d.lastChild.style.transform = `scaleX(${me.power[k] / me.powerTime})`; });
+  if ((slowHud -= dt) <= 0) {
+    slowHud = 0.25; const n = phone ? 3 : 5, list = m.ranking.slice(0, n).map((s, i) => [i + 1, s]), i = m.ranking.indexOf(me); if (i >= n) list.push([i + 1, me]);
+    $('board').classList.toggle('hide', boss); $('board').replaceChildren(...list.map(([k, s]) => { const li = document.createElement('li'); if (s === me) li.className = 'me'; for (const v of [k, s.name, s.level]) { const x = document.createElement('span'); x.textContent = v; li.append(x); } return li; }));
+  }
+  if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on');
+  if (gainT > 0 && (gainT -= dt) <= 0) { if (gain > 1 && me.alive) float(me.p, me.r * 2 + 2, '+' + gain, '#ffffff', 18 + Math.min(12, gain / 3)); gain = 0; }
+}
+function outlined(t, x, y, size, color, weight = 0.26) { g2.font = `${size}px "Lilita One", Nunito, sans-serif`; g2.lineWidth = size * weight; g2.strokeStyle = '#11323c'; g2.strokeText(t, x, y); g2.fillStyle = color; g2.fillText(t, x, y); }
+function overlay(dt) {
+  g2.setTransform(dpr, 0, 0, dpr, 0, 0); g2.clearRect(0, 0, W, H); g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.lineJoin = 'round';
+  const m = match, me = m.player, big = phone ? 1.12 : 1;
+  if (mode !== 'menu') {
+    for (const s of m.snakes) {
+      if (!s.alive) continue; const q = view.project(along(s.p, tangent(view.camUp, s.p), s.r * 1.7), s.alt + s.r); if (!q || q[0] < -60 || q[0] > W + 60 || q[1] < -40 || q[1] > H + 60) continue;
+      const size = Math.min(34, 19 + s.r * 3.6) * big, x = q[0], y = q[1] - size * 0.7, color = s === me ? '#ffffff' : s.level < me.level ? '#4dff7e' : s.level > me.level ? '#ff5a4a' : '#ffd23f';
+      outlined(s.level, x, y, size, color);
+      if (s !== me && !s.boss) { g2.font = `900 ${12 * big}px Nunito, sans-serif`; g2.lineWidth = 3.5; g2.strokeText(s.name, x, y - size * 0.82); g2.fillStyle = '#fff'; g2.fillText(s.name, x, y - size * 0.82); }
+      if (s === m.leader && m.phase === 'hunt') { const c = size * 0.52, cy = y - size * (s === me ? 0.95 : 1.45); g2.beginPath(); g2.moveTo(x - c, cy + c * 0.55); for (const [a, b] of [[-1, -0.6], [-0.45, 0], [0, -0.9], [0.45, 0], [1, -0.6], [1, 0.55]]) g2.lineTo(x + a * c, cy + b * c); g2.closePath(); g2.lineWidth = 5; g2.strokeStyle = '#11323c'; g2.stroke(); g2.fillStyle = '#ffd23f'; g2.fill(); }
+    }
+    const b = m.boss;                                       // arrow to the boss when it's off screen
+    if (b && b.alive && me.alive) { const q = view.project(b.p, b.alt); if (!q || q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) { const d = tangent(b.p, me.p), x = dot(d, cross(me.up, me.p)), y = -dot(d, me.up), k = Math.min((W / 2 - 46) / Math.abs(x || 1e-6), (H / 2 - (y < 0 ? 150 : 60)) / Math.abs(y || 1e-6)); g2.save(); g2.translate(W / 2 + x * k, H / 2 + y * k); g2.rotate(Math.atan2(y, x)); g2.beginPath(); g2.moveTo(24, 0); g2.lineTo(-14, -18); g2.lineTo(-6, 0); g2.lineTo(-14, 18); g2.closePath(); g2.lineWidth = 7; g2.strokeStyle = '#11323c'; g2.stroke(); g2.fillStyle = '#ff5b4d'; g2.fill(); g2.restore(); outlined(Math.round(arc(b.p, me.p)) + '', W / 2 + x * (k - 44), H / 2 + y * (k - 44), 17, '#fff'); } }
+    floats = floats.filter(f => (f.age += dt) < 1.1); for (const f of floats) { const q = view.project(f.p, f.alt); if (q) { g2.globalAlpha = Math.min(1, (1.1 - f.age) * 3); outlined(f.t, q[0], q[1] - 30 - f.age * 46, f.size * big, f.color); g2.globalAlpha = 1; } }
+  }
+  if (stick && mode === 'play') {                          // a faint ring, and a knob that fills in as you push harder
+    const r = stick.max, d = Math.min(1, Math.hypot(stick.x - stick.x0, stick.y - stick.y0) / r); g2.fillStyle = g2.strokeStyle = '#fff';
+    g2.globalAlpha = 0.09; g2.beginPath(); g2.arc(stick.x0, stick.y0, r, 0, 7); g2.fill(); g2.globalAlpha = 0.45; g2.lineWidth = 2.5; g2.stroke();
+    g2.globalAlpha = 0.35 + 0.4 * d; g2.beginPath(); g2.arc(stick.x, stick.y, Math.min(24, r * 0.38), 0, 7); g2.fill(); g2.globalAlpha = 1;
+  }
+}
+
+// --- Loop ----------------------------------------------------------------------------------
+let prev = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick); const real = C.clamp((now - prev) / 1000, 0, 0.5), dt = Math.min(real, 0.05); prev = now; if (mode === 'paused' || mode === 'daily') return; advance(dt, real);
+}
+function advance(dt, real = dt) {
+  clock += dt;
+  const still = hold && mode === 'play';                   // frozen while you tweak: the picture stays live, the rules wait
+  if (mode === 'play' && !still) steerPlayer(dt);
+  if (test && trial.safe && match.player.alive && mode === 'play') match.player.power.armor = 1e6;
+  if (still) view.zoom = 1; else if (intro > 0) { intro -= dt; view.zoom = 1 + 2.2 * Math.max(0, intro / 1.1) ** 2; }
+  // Showdown: the camera swings over to the boss and back while everyone holds still.
+  if (match.phase === 'boss' && match.freeze > 0 && mode !== 'menu') { const t = 3 - match.freeze, e = x => { x = C.clamp(x, 0, 1); return x * x * (3 - 2 * x); }; view.pan = 0.9 * e((t - 0.15) / 0.7) * (1 - e((t - 1.75) / 0.8)); } else view.pan = 0;
+  let sim = dt; if (still) sim = 0; else if (hitstop > 0) { hitstop -= dt; sim = 0; } else if (mode === 'over') sim = dt * 0.5;
+  const n = Math.max(1, Math.ceil(sim / (1 / 60) - 0.01)); if (sim) for (let i = 0; i < n; i++) match.step(sim / n);
+  react();
+  if (mode === 'menu' && match.result) return menu();
+  view.update(match, dt, clock);
+  if (mode !== 'menu') hud(dt); overlay(dt);
+  if (mode === 'over' && (over -= dt) <= 0) { mode = 'result'; results(); }
+}
+
+// --- Screens -------------------------------------------------------------------------------
+let backTo = 'menu';
+function pause(settings) { closeTweaks(); backTo = settings ? 'menu' : 'play'; mode = 'paused'; stick = null; text('pauseT', settings ? 'Sound' : 'Paused'); $('resume').textContent = settings ? 'Done' : 'Resume'; show('quit', !settings); show('pauseTweak', !settings); show('pause'); paintSound(); tune(0.8); }
+function resume() { mode = backTo; show('pause', false); prev = performance.now(); tune(mode === 'menu' ? 0.75 : 1); }
+// Two channels, each with a slider and an on/off switch. Moving a slider switches its channel back on.
+const CHANNELS = [['vol', 'mute', 'volume', 'muted'], ['mus', 'musMute', 'music', 'musicMuted']];
+function paintSound() {
+  for (const [a, b, vol, off] of CHANNELS) { $(a).value = save[vol]; $(a).style.setProperty('--at', save[vol] + '%'); $(b).setAttribute('aria-checked', !save[off]); $(b).textContent = save[off] ? 'Off' : 'On'; }
+  setSound({ sfx: save.volume / 100, sfxOn: !save.muted, music: save.music / 100, musicOn: !save.musicMuted });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
+const click = (id, f) => $(id).addEventListener('click', e => { unlock(); sfx.click(); f(e); });
+click('play', () => { clearTimeout(browse); travel(save.arena, () => start(save.arena)); }); click('pauseBtn', () => mode === 'play' && pause()); click('resume', resume); click('quit', () => travel(save.arena, menu)); click('soundBtn', () => pause(true));
+click('again', () => { const a = test ? match.arena : save.arena, t = test; travel(a, () => start(a, t)); }); click('resMenu', () => travel(save.arena, menu)); click('resShop', shop); click('shopBtn', shop); click('shopX', () => { show('shop', false); paintMenu(); });
+let browse = 0;                                            // flick through the arenas and the planet behind follows once you settle on one
+const turnTo = d => () => { save.arena += d; paintMenu(); store(); clearTimeout(browse); browse = setTimeout(() => mode === 'menu' && $('shop').classList.contains('hide') && travel(save.arena, menu), 450); };
+click('prev', turnTo(-1)); click('next', turnTo(1));
+for (const [a, b, vol, off] of CHANNELS) { click(b, () => { save[off] = !save[off]; store(); paintSound(); }); $(a).addEventListener('input', e => { save[vol] = +e.target.value; save[off] = false; store(); paintSound(); }); } $('vol').addEventListener('change', () => sfx.drop());
+
+const reskin = s => { match.player.skin = s; const x = view.meshes.get(match.player); if (x) { view.scene.remove(x.group); x.dispose(); view.meshes.delete(match.player); } };
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+const price = n => { const i = el('i', 'coin'); return [i, num(n)]; };
+const saving = (b, cost) => { if (save.coins >= cost) return; b.disabled = true; b.className = 'saving'; b.style.setProperty('--got', save.coins / cost * 100 + '%'); };   // fills up as you save for it
+function shop() {
+  show('shop'); text('shopBank', num(save.coins));
+  const buy = (cost, f) => () => { unlock(); if (save.coins < cost) return; save.coins -= cost; f(); sfx.buy(); store(); shop(); paintMenu(); };
+  $('ups').replaceChildren(...Object.entries(C.UPGRADES).map(([k, u]) => {
+    const l = save.up[k], max = l >= u.costs.length, b = el('button', max ? '' : 'sun', ...(max ? ['Max'] : price(u.costs[l]))); b.disabled = max; if (!max) saving(b, u.costs[l]); b.onclick = buy(u.costs[l], () => save.up[k]++);
+    return el('div', '', el('div', '', el('b', '', u.name), u.each + ' per upgrade', el('div', 'pips', ...u.costs.map((_, i) => el('i', i < l ? 'on' : '')))), b);
+  }));
+  const seen = C.SKINS.filter(s => s.arena <= save.unlocked), hidden = C.SKINS.length - seen.length;
+  $('skins').replaceChildren(...seen.map(s => {
+    const own = save.owned.includes(s.id), on = save.skin === s.id, b = el('button', own ? '' : 'sun', ...(on ? ['Equipped'] : own ? ['Equip'] : s.scales ? [`${Math.min(SCALES, daily.D.scales)} of ${SCALES} scales`] : price(s.cost))); b.disabled = on || s.scales && !own; if (!own && !s.scales) saving(b, s.cost);
+    b.onclick = own ? () => { save.skin = s.id; sfx.click(); store(); shop(); if (mode === 'menu') reskin(s); } : buy(s.cost, () => { save.owned.push(s.id); });
+    return el('div', on ? 'on' : '', view.portrait(s), s.name, b);
+  }), ...(hidden ? [el('div', 'more', `${hidden} more ${hidden > 1 ? 'skins' : 'skin'} to discover in later arenas`)] : []));
+}
+
+// --- Tweaks: everything can be changed while you play ------------------------------------------
+const x2 = v => v.toFixed(2) + '×', pct = v => Math.round(v * 100) + '%', sec = v => (+v.toFixed(1)) + ' s', whole = v => String(v);
+const SLIDERS = {
+  steer: [['Overall speed', 'speed', 0.6, 1.6, 0.02, x2], ['Turning', 'turn', 0.5, 1.8, 0.02, x2], ['Drag needed for a full turn', 'stick', 0.4, 2, 0.05, x2], ['Turn snappiness', 'ease', 2, 14, 0.5, whole], ['Turn build-up', 'build', 0.02, 0.6, 0.01, v => v.toFixed(2) + ' s'], ['Camera distance', 'zoom', 0.6, 1.8, 0.02, x2], ['Camera shake', 'shake', 0, 2, 0.1, x2]],
+  body: [['Length per level', 'long', 0.15, 1.2, 0.05, whole], ['Thickness per level', 'thick', 0.04, 0.3, 0.01, whole]],
+  power2: [['Of each kind at once', 'each', 0, 5, 1, whole], ['Wait before one comes back', 'wait', 1, 60, 1, sec], ['How long they last', 'power', 3, 30, 1, sec], ['Speed boost', 'boost', 1.05, 2.5, 0.05, x2], ['Magnet reach', 'magnet', 4, 30, 1, whole], ['Beacon size', 'beacon', 0.5, 2, 0.05, x2]],
+  food: [['Food on the planet', 'food', 60, 850, 10, whole], ['Regrown per second', 'regrow', 0, 40, 1, whole], ['Food size', 'foodSize', 0.5, 2.2, 0.05, x2], ['Bitten pieces last', 'dropLife', 5, 90, 1, sec]],
+  sliders: [['Rivals (next round)', 'rivals', 1, 40, 1, whole], ['Aggression, arena 1', 'aggr1', 0, 1, 0.05, pct], ['Aggression, arena 15', 'aggr15', 0, 1, 0.05, pct], ['Rival speed, arena 1', 'speed1', 0.6, 1.3, 0.01, x2], ['Rival speed, arena 15', 'speed15', 0.6, 1.3, 0.01, x2], ['Boss size, arena 1', 'boss1', 0.2, 2, 0.05, x2], ['Boss size, arena 15', 'boss15', 0.2, 2, 0.05, x2], ['Boss speed', 'bossSpeed', 0.5, 1.5, 0.02, x2], ['Boss charge damage', 'bossHit', 0, 0.6, 0.02, pct], ['Hunt length (next round)', 'hunt', 15, 240, 5, sec], ['Boss fight length', 'boss', 15, 180, 5, sec]],
+};
+const tweaking = () => !$('tweaks').classList.contains('hide'), playing = () => mode === 'play';
+function slider(name, value, min, max, step, f, set, home) {
+  const i = el('input'), o = el('output'), l = el('label', '', name, o, i), paint = v => { o.textContent = f(v); l.classList.toggle('off', Math.abs(v - home) > 1e-6); };
+  Object.assign(i, { type: 'range', min, max, step }); i.value = value; paint(+i.value); i.oninput = () => { set(+i.value); paint(+i.value); }; i.addEventListener('pointerup', () => i.blur()); return l;   // hand the arrow keys back to the snake
+}
+function tweaks() {
+  const chips = (id, list, now, pick) => $(id).replaceChildren(...list.map(([v, name]) => { const b = el('button', v === now ? 'on' : '', name); b.setAttribute('aria-pressed', v === now); b.onclick = () => { unlock(); sfx.click(); pick(v); tweaks(); }; return b; }));
+  const live = playing(), up = trial.up || save.up; show('live', live); show('tweakTip', !live);
+  chips('flow', [[true, 'Frozen'], [false, 'Playing']], hold, v => { hold = v; stick = null; });
+  chips('foods', [[null, "World's own"], ...FOODS.map(f => [f, f[0].toUpperCase() + f.slice(1)])], save.food, v => { save.food = v; view.setFood(v); store(); });
+  chips('loaner', [[null, 'Mine'], ...C.SKINS.filter(s => s.id !== save.skin).map(s => [s.id, s.name])], trial.skin?.id ?? null, v => { trial.skin = C.SKINS.find(s => s.id === v) || null; if (live) { makeTest(); reskin(trial.skin || skin()); } });
+  chips('boost', [['mine', 'What I own'], ['none', 'None'], ['max', 'All maxed']], !trial.up ? 'mine' : Object.values(up).every(v => v === 5) ? 'max' : Object.values(up).every(v => !v) ? 'none' : '', v => setStats(v === 'mine' ? null : Object.fromEntries(Object.keys(C.UPGRADES).map(k => [k, v === 'max' ? 5 : 0]))));
+  $('stats').replaceChildren(...Object.entries(C.UPGRADES).map(([k, u]) => slider(u.name, up[k], 0, u.costs.length, 1, v => v ? `Level ${v}: ${u.at(v)}` : 'Not bought', v => { setStats({ ...(trial.up || save.up), [k]: v }); chipsOff(); }, save.up[k])));
+  chips('safe', [[false, 'Can be eaten'], [true, "Can't be eaten"]], trial.safe, v => { trial.safe = v; if (live) { makeTest(); if (!v) match.player.power.armor = 0; } });
+  for (const id in SLIDERS) $(id).replaceChildren(...SLIDERS[id].map(([name, k, min, max, step, f]) => slider(name, T[k], min, max, step, f, v => { save.tweaks[k] = T[k] = v; store(); match.retune(); }, C.TWEAKS[k])));
+}
+const chipsOff = () => { for (const b of $('boost').children) { b.className = ''; b.setAttribute('aria-pressed', false); } };
+function setStats(up) { trial.up = up; if (playing()) { makeTest(); match.setUpgrades(up || save.up); } }
+function makeRoom() { const on = tweaking() && mode !== 'menu', r = on && $('tweaks').getBoundingClientRect(); on ? r.width < W * 0.9 ? view.shift(r.width / 2, 0) : view.shift(0, r.height / 2) : view.shift(0, 0); }
+function openTweaks() { hold = playing(); stick = null; tweaks(); show('tweaks'); document.body.classList.add('tweaking'); $('tweaks').scrollTop = 0; makeRoom(); }
+function closeTweaks() { show('tweaks', false); document.body.classList.remove('tweaking'); hold = false; makeRoom(); }
+$('grid').replaceChildren(...C.ARENAS.map((n, i) => { const b = el('button', '', String(i + 1)); b.title = n; b.onclick = () => { unlock(); travel(i + 1, () => start(i + 1, true)); }; return b; }));
+const DROPS = { speed: 'Speed', armor: 'Armor', magnet: 'Magnet' };
+$('drops').replaceChildren(...Object.entries(DROPS).map(([k, n]) => { const b = el('button', '', n); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" style="fill:${POWER_COLOR[k]}"><path d="${POWER_ICON[k]}"/></svg>`); b.onclick = () => { if (!playing()) return; unlock(); sfx.click(); makeTest(); match.dropPower(k); }; return b; }));
+const cheat = (id, f) => click(id, () => { if (!playing() || !match.player.alive) return; makeTest(); f(match.player); });
+cheat('dropAll', () => Object.keys(DROPS).forEach((k, i) => match.dropPower(k, (i - 1) * 0.75)));
+for (const [id, n] of [['less', -10], ['more', 10], ['lots', 50]]) cheat(id, s => { s.level = C.clamp(s.level + n, 1, 600); s.peak = Math.max(s.peak, s.level); s.resize(); match.rank(); });
+cheat('toBoss', () => { match.skipToBoss(); closeTweaks(); });
+click('tweakBtn', openTweaks); click('hudTweak', () => playing() && (tweaking() ? closeTweaks() : openTweaks())); click('tweakX', closeTweaks); click('pauseTweak', () => { resume(); openTweaks(); });
+click('tweakReset', () => { save.tweaks = { ...C.TWEAKS }; Object.assign(T, save.tweaks); save.food = null; view.setFood(null); trial.safe = false; match.player.power.armor = Math.min(match.player.power.armor, T.power); if (trial.skin) { trial.skin = null; reskin(skin()); } store(); match.retune(); setStats(null); tweaks(); });
+
+// --- Dailies -------------------------------------------------------------------------------------
+const daily = dailies({ save, store, el, sfx, rush, unlock, view, skin, music: back => music('world', back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
+  enter: () => { mode = 'daily'; stick = null; clearTimeout(browse); show('menu', false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
+  curtain: (name, f) => { text('load', name + '…'); show('load'); setTimeout(() => { f(); show('load', false); }, 60); },
+  leave: used => { prev = performance.now(); if (used) travel(save.arena, menu); else { mode = 'menu'; show('menu'); paintMenu(); } } });
+click('dailyBtn', () => { clearTimeout(browse); daily.hub(); });
+
+resize(); paintSound(); view.foodLook = FOODS.includes(save.food) ? save.food : null; menu(); view.update(match, 0.001, 0);        // build every shader while the loading text is still up
+show('load', false); prev = performance.now(); requestAnimationFrame(tick); setTimeout(prepare, 400); daily.arrive();
+window.vipera = { daily, get match() { return match; }, get mode() { return mode; }, view, start, resume, save, advance, C, sound, trial, get test() { return test; }, get hold() { return hold; } };   // for testing from the console
