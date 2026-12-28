@@ -14,6 +14,7 @@ const KEY = 'vipera3d.save', fresh = { coins: 0, beat: 0, level: 1, up: Object.f
 let save = structuredClone(fresh);
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { ...save, ...s, up: { ...save.up, ...s.up }, tweaks: { ...save.tweaks, ...s.tweaks }, tv: C.TWEAKS_VERSION };
   if (s && (s.tv || 1) < C.TWEAKS_VERSION) for (const k in C.OLD_TWEAKS) if (C.OLD_TWEAKS[k].includes(save.tweaks[k])) save.tweaks[k] = C.TWEAKS[k];
+  for (const k of C.GONE_TWEAKS) delete save.tweaks[k];
   // Saves from before there were 45 levels: each of the 15 arenas counts as the three levels that replaced it. The food look used to be a tweak.
   if (s && s.beat === undefined) { save.beat = (C.clamp(s.unlocked || 1, 1, 15) - 1) * C.EACH; save.level = save.beat + 1; save.food = 'bugs'; } } catch { }
 const T = C.TUNE; Object.assign(T, save.tweaks);              // the live numbers the whole game reads
@@ -37,12 +38,18 @@ const trial = { skin: null, up: null, safe: false, reach: 0 };       // the Twea
 // Trying something the shop or the rules don't give you turns the round you're in into a test round.
 function makeTest() { if (test || mode === 'menu') return; test = true; show('testing'); }
 const tune = back => music(mode !== 'menu' && match.phase === 'boss' && !match.result ? 'boss' : 'world', back);
+// Every round opens with a card: the world, the level and its boss. The clock and the snakes wait until it has gone. A tap moves on
+// once it has been up long enough to read.
+const INTRO = 3.2, SWOOP = 1.1;
+function greet(stage) { text('gWorld', worldName(stage)); text('gLevel', 'Level ' + stage); text('gBoss', num(match.bossLevel())); $('greet').classList.add('on'); }
+function greeted() { if (intro > SWOOP) match.freeze = intro = SWOOP; $('greet').classList.remove('on'); if (teach) say('Hold and drag to steer', 'Green numbers are food. Red numbers eat you.', 3.6); }
+let teach = false;
 function start(stage, isTest = false) {
   if (!isTest) save.level = stage; test = isTest || stage > save.beat + 1; mode = 'play'; floats = []; stick = null; over = 0; lastTick = 0; hitstop = 0; hold = false;
-  match = new Match({ stage, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H }); smashed = false; if (save.perks.shield) match.player.power.armor = C.SHIELD_START + 1.1;
-  view.setMatch(match); match.freeze = 1.1; intro = 1.1; view.zoom = 3.2;
+  match = new Match({ stage, upgrades: test && trial.up || save.up, skin: test && trial.skin || skin(), aspect: W / H }); smashed = false; if (save.perks.shield) match.player.power.armor = C.SHIELD_START + INTRO;
+  view.setMatch(match); match.freeze = intro = INTRO; view.zoom = 3.2;
   for (const s of ['menu', 'result', 'shop', 'pause', 'levels']) show(s, false); closeTweaks(); show('hud'); show('bossbar', false); show('testing', test); tune(1);
-  say(save.played < 3 ? 'Hold and drag to steer' : 'Level ' + stage, save.played < 3 ? 'Green numbers are food. Red numbers eat you.' : `Be the biggest, then face the size ${match.bossLevel()} boss.`, 3.6);
+  teach = save.played < 3; sayT = 0; $('say').classList.remove('on'); greet(stage);
   if (!test) { save.played++; store(); }
 }
 function menu() {
@@ -56,7 +63,7 @@ function say(t, sub = '', time = 1.6) { const e = $('say'); e.textContent = t; i
 
 // --- Controls: floating stick anywhere, or arrow keys / WASD -------------------------------
 let stick = null; const keys = {};
-lab.parentElement.addEventListener('pointerdown', e => { unlock(); if (mode !== 'play' || stick) return; stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, max: T.stick * (e.pointerType === 'mouse' ? Math.min(C.STICK.mouse, Math.min(W, H) * 0.22) : C.STICK.touch) }; try { $('gl').setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
+lab.parentElement.addEventListener('pointerdown', e => { unlock(); if (mode !== 'play' || stick) return; if (intro > SWOOP && intro < INTRO - 1) greeted(); stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, max: T.stick * (e.pointerType === 'mouse' ? Math.min(C.STICK.mouse, Math.min(W, H) * 0.22) : C.STICK.touch) }; try { $('gl').setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
 addEventListener('pointermove', e => {
   if (!stick || e.pointerId !== stick.id) return; stick.x = e.clientX; stick.y = e.clientY;
   const dx = stick.x - stick.x0, dy = stick.y - stick.y0, d = Math.hypot(dx, dy), max = stick.max; if (d > max) { stick.x0 += dx * (1 - max / d); stick.y0 += dy * (1 - max / d); }   // the base trails the thumb
@@ -184,7 +191,7 @@ function advance(dt, real = dt) {
   const still = hold && mode === 'play';                   // frozen while you tweak: the picture stays live, the rules wait
   if (mode === 'play' && !still) steerPlayer(dt);
   if (test && trial.safe && match.player.alive && mode === 'play') match.player.power.armor = 1e6;
-  if (still) view.zoom = 1; else if (intro > 0) { intro -= dt; view.zoom = 1 + 2.2 * Math.max(0, intro / 1.1) ** 2; }
+  if (still) view.zoom = 1; else if (intro > 0) { const up = intro > SWOOP; intro -= dt; if (up && intro <= SWOOP) greeted(); view.zoom = 1 + 2.2 * C.clamp(intro / SWOOP, 0, 1) ** 2; }
   // Showdown: the camera swings over to the boss and back while everyone holds still.
   if (match.phase === 'boss' && match.freeze > 0 && mode !== 'menu') { const t = 3 - match.freeze, e = x => { x = C.clamp(x, 0, 1); return x * x * (3 - 2 * x); }; view.pan = 0.9 * e((t - 0.15) / 0.7) * (1 - e((t - 1.75) / 0.8)); } else view.pan = 0;
   let sim = dt; if (still) sim = 0; else if (hitstop > 0) { hitstop -= dt; sim = 0; } else if (mode === 'over') sim = dt * 0.5;
@@ -294,9 +301,9 @@ click('tweakBtn', openTweaks); click('hudTweak', () => playing() && (tweaking() 
 click('tweakReset', () => { save.tweaks = { ...C.TWEAKS }; Object.assign(T, save.tweaks); trial.safe = false; trial.reach = 0; match.player.power.armor = Math.min(match.player.power.armor, T.power); if (trial.skin) { trial.skin = null; reskin(skin()); } store(); match.retune(); setStats(null); tweaks(); });
 
 // Tweaks live only on the device they were made on, so this turns them into a message you can send.
-const LABEL = Object.fromEntries(Object.values(SLIDERS).flat().map(([name, k, , , , f]) => [k, [name.replace(' (next round)', ''), f]])); LABEL.boss1 = ['Boss size, old arena 1', x2]; LABEL.boss15 = ['Boss size, old arena 15', x2];
+const LABEL = Object.fromEntries(Object.values(SLIDERS).flat().map(([name, k, , , , f]) => [k, [name.replace(' (next round)', ''), f]]));
 function report() {
-  const base = { ...C.TWEAKS, ...C.GONE_TWEAKS }, out = Object.keys(base).filter(k => save.tweaks[k] !== undefined && Math.abs(save.tweaks[k] - base[k]) > 1e-6).map(k => `${LABEL[k][0]}: ${LABEL[k][1](save.tweaks[k])} (normal ${LABEL[k][1](base[k])})`);
+  const base = C.TWEAKS, out = Object.keys(base).filter(k => save.tweaks[k] !== undefined && Math.abs(save.tweaks[k] - base[k]) > 1e-6).map(k => `${LABEL[k][0]}: ${LABEL[k][1](save.tweaks[k])} (normal ${LABEL[k][1](base[k])})`);
   return 'My Vipera tweaks\n' + (out.length ? out.join('\n') : 'Everything is at its normal setting.');
 }
 click('tweakSend', async () => {

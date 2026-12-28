@@ -55,9 +55,24 @@ export const maze = {
   open: (p, c, d, got) => !!(p.open[c] >> d & 1) && (beside(p, c, d) !== p.exit || got === maze.all(p)),
   // Ways on from a cell when you arrived heading d (-1: anywhere).
   ways: (p, c, d, got) => [0, 1, 2, 3].filter(e => maze.open(p, c, e, got) && (d < 0 || e !== (d + 2) % 4)),
-  // Where a gliding snake goes next: the turn you asked for, else straight on, else round the bend. -1: a wall ahead and a choice to make.
-  onward(p, c, d, got, want = -1) { const w = maze.ways(p, c, d, got); return w.includes(want) ? want : w.includes(d) ? d : w.length === 1 ? w[0] : -1; },
-  // Fewest turns (then fewest cells) from a state to the gate; byLength swaps the two.
+  // Every open side of a cell. When you play, the snake can also back up the way it came, so nothing is ever closed behind you.
+  sides: (p, c, got) => maze.ways(p, c, -1, got),
+  // The shortest way from a cell to the gate by way of every egg still left, as the player moves: { steps, cells }.
+  best(p, c = p.start, got = 0) {
+    const seen = new Set([c + ',' + got]), q = [[c, got, null, 0]];
+    for (const n of q) {
+      const [k, m, , steps] = n; if (k === p.exit) { const cells = []; for (let a = n; a; a = a[2]) cells.unshift(a[0]); return { steps, cells }; }
+      for (const d of maze.sides(p, k, m)) { const x = beside(p, k, d), g = p.eggs.indexOf(x), t = g >= 0 ? m | 1 << g : m, id = x + ',' + t; if (!seen.has(id)) { seen.add(id); q.push([x, t, n, steps + 1]); } }
+    }
+    return null;
+  },
+  // The squares that lead from a to b in at most `far` steps, or null. This is how a finger's path is turned into squares.
+  hop(p, a, b, got, far = 2) {
+    const from = new Map([[a, -1]]); let edge = [a];
+    for (let i = 0; i < far && !from.has(b); i++) { const next = []; for (const c of edge) for (const d of maze.sides(p, c, got)) { const x = beside(p, c, d); if (!from.has(x)) { from.set(x, c); next.push(x); } } edge = next; }
+    if (!from.has(b)) return null; const way = []; for (let c = b; c !== a; c = from.get(c)) way.unshift(c); return way;
+  },
+  // For making puzzles: the fewest turns (then cells) to the gate without ever turning round; byLength swaps the two.
   solve(p, c = p.start, d = -1, got = 0, byLength = false) {
     const best = new Map(), bins = [[[c, d, got, 0, 0, null]]];
     for (let v = 0; v < bins.length; v++) for (const n of bins[v] || []) {

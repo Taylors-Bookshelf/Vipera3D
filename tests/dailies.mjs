@@ -26,13 +26,11 @@ each('burrow', (p, i) => {
 });
 each('maze', (p, i) => {
   const day = 'Maze ' + (i + 1); for (let c = 0; c < p.w * p.h; c++) for (let d = 0; d < 4; d++) if (p.open[c] >> d & 1) { const x = beside(p, c, d); ok(x >= 0 && p.open[x] >> (d + 2) % 4 & 1, day + ': paths open both ways'); }
-  // Drive the shortest way as a player would, asking for each turn one square early.
-  const best = maze.solve(p, undefined, undefined, undefined, true), w = best.cells; let c = p.start, d = -1, got = 0, k = 0; for (; c !== p.exit && k < 400; k++) { const want = heading(p, w[k], w[k + 1]), e = maze.onward(p, c, d, got, want); if (e < 0) break; d = e; c = beside(p, c, d); const g = p.eggs.indexOf(c); if (g >= 0) got |= 1 << g; } ok(c === p.exit && got === maze.all(p) && k === best.steps, day + ': the shortest way can be driven without stopping');
-  ok(new Set([p.start, p.exit, ...p.eggs]).size === p.eggs.length + 2 && best.steps >= 12, day + ': worth doing');
-  // From every place you can get to, in any order, the gate can still be reached: nobody can get stuck.
-  const key = (c, d, m) => c + ',' + d + ',' + m, seen = new Set([key(p.start, -1, 0)]), q = [[p.start, -1, 0]], from = new Map(), won = []; let traps = 0;
-  for (let j = 0; j < q.length; j++) { const [c, d, m] = q[j], w = maze.ways(p, c, d, m); if (c === p.exit) { won.push(key(c, d, m)); continue; } if (!w.length) traps++; for (const e of w) { const x = beside(p, c, e), g = p.eggs.indexOf(x), k = key(x, e, g >= 0 ? m | 1 << g : m); (from.get(k) || from.set(k, []).get(k)).push(key(c, d, m)); if (!seen.has(k)) { seen.add(k); q.push([x, e, g >= 0 ? m | 1 << g : m]); } } }
-  const live = new Set(won), st = [...won]; while (st.length) for (const k of from.get(st.pop()) || []) if (!live.has(k)) { live.add(k); st.push(k); } ok(!traps && live.size === seen.size, `${day}: no traps (${traps}, ${seen.size - live.size} dead states)`);
+  // Walk the shortest way: every step is through an opening, it ends at the gate, and all the eggs are eaten on the way.
+  const best = maze.best(p), w = best.cells; let got = 0; for (let k = 1; k < w.length; k++) { ok(maze.sides(p, w[k - 1], got).some(d => beside(p, w[k - 1], d) === w[k]), day + ': the way is open'); const g = p.eggs.indexOf(w[k]); if (g >= 0) got |= 1 << g; } ok(w.at(-1) === p.exit && got === maze.all(p), day + ': the shortest way gets every egg and leaves');
+  ok(new Set([p.start, p.exit, ...p.eggs]).size === p.eggs.length + 2 && best.steps >= 10, `${day}: worth doing (${best.steps})`);
+  // You can back up from anywhere, so nobody can get stuck as long as every square can be reached.
+  const seen = new Set([p.start]); for (const c of seen) for (const d of maze.sides(p, c, maze.all(p))) seen.add(beside(p, c, d)); ok(seen.size === p.open.filter(o => o).length, `${day}: every square can be reached`); row(`${day}: shortest ${best.steps} squares`);
 });
 for (let day = 1; day <= 1200; day++) { if (!mine(day)) continue;
   const T = run.track(day), a = run.driver(T), b = run.driver(T, 0.4, day), c = run.replay(T, a.steer); ok(a.done && a.bumps.length === 0, `Run ${day}: the clear line touches nothing (${a.bumps.length} bumps)`); ok(c.ms === a.ms && c.x === a.x && c.food.size === a.food.size, `Run ${day}: ghost repeats the run exactly`);

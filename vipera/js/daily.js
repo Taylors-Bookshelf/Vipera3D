@@ -8,7 +8,7 @@ import * as run from './run.js';
 import { AHEAD, BUILD, LAUNCH, PLAYTEST, REWARD, TESTER, UNLOCK, chestAt, nextChest } from './release.js';
 const KINDS = ['run', 'coil', 'burrow', 'maze'], SHOWN = 21;           // SHOWN: how many past days the hub lists
 const ABOUT = { coil: ['Coil', 'Cover every square, eggs in order'], burrow: ['Burrow', 'Eat, grow, and find the way down'], maze: ['Maze', 'Out by the gate, fast'], run: ['Run', 'One lap of a planet, flat out'] };
-const I = { back: 'M15 5l-7 7 7 7', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5.500 11h13v9h-13z', flame: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 1.500-4.500 2.500-6 .5 1.500 1 2 2 2.500C10.500 8 11 5 12 2z', flag: 'M6 21V4M6 5h11l-2.500 4L17 13H6', x: 'M6 6l12 12M18 6L6 18', undo: 'M8 7l-4 4 4 4M4 11h10a5.500 5.500 0 0 1 0 11h-3', again: 'M19 12a7 7 0 1 1-2.200-5.100M19 3v5h-5', hint: 'M9.500 18h5M10.500 21h3M8.500 15a6 6 0 1 1 7 0v0h-7z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', ghost: 'M5 20V11a7 7 0 0 1 14 0v9l-2.300-1.800L14.300 20 12 18.200 9.700 20l-2.400-1.800zM9.500 11v.5M14.500 11v.5' };
+const I = { home: 'M4 11.500L12 4.500l8 7M6.500 9.500V19.500h11V9.500M10.500 19.500v-5h3v5', back: 'M15 5l-7 7 7 7', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5.500 11h13v9h-13z', flame: 'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 1.500-4.500 2.500-6 .5 1.500 1 2 2 2.500C10.500 8 11 5 12 2z', flag: 'M6 21V4M6 5h11l-2.500 4L17 13H6', x: 'M6 6l12 12M18 6L6 18', undo: 'M8 7l-4 4 4 4M4 11h10a5.500 5.500 0 0 1 0 11h-3', again: 'M19 12a7 7 0 1 1-2.200-5.100M19 3v5h-5', hint: 'M9.500 18h5M10.500 21h3M8.500 15a6 6 0 1 1 7 0v0h-7z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', ghost: 'M5 20V11a7 7 0 0 1 14 0v9l-2.300-1.800L14.300 20 12 18.200 9.700 20l-2.400-1.800zM9.500 11v.5M14.500 11v.5' };
 const hosted = (() => { try { return self === top && !/claude|anthropic/.test(location.hostname); } catch { return false; } })(), SITE = hosted ? location.href.split('#')[0] : '';
 
 export function dailies(app) {                               // app: { save, store, skin, view, sfx, rush, unlock, music, enter, leave, coins, el, reskin }
@@ -26,7 +26,7 @@ export function dailies(app) {                               // app: { save, sto
   // --- Panels: one card at a time over whatever is behind
   function sheet(cls, ...kids) { panel?.remove(); panel = el('div', 'sheet', el('div', 'card ' + cls, ...kids)); root.append(panel); root.classList.remove('hide'); panel.scrollTop = 0; return panel; }
   function shut() { panel?.remove(); panel = null; if (!now) root.classList.add('hide'); }
-  const title = (t, close, ...more) => el('header', '', el('h2', '', t), ...more, button('icon', icon('x'), close, 'Close'));
+  const title = (t, close, ...more) => el('header', '', el('h2', '', t), ...more, button('icon', icon('x'), close, 'Close')), topbar = (t, ...more) => el('header', '', button('icon', icon('home'), shut, 'Home'), el('h2', '', t), ...more);
 
   // --- The hub
   function hub(day = now?.day || today()) {
@@ -40,7 +40,7 @@ export function dailies(app) {                               // app: { save, sto
     }));
     const earn = el('div', 'earnscale', el('span', 'num', el('i', 'scale'), String(D.scales)), el('p', '', 'Complete each daily puzzle to earn a scale. Scales can be used in the shop to unlock exclusive skins and perks! Maintain a streak to earn rewards.'), button('sun', 'Shop', () => { shut(); app.shop(); }));
     const test = tester() ? [el('div', 'lab', el('b', '', D.tester ? `You're a tester: the next ${AHEAD} days are open early` : 'This is a playtest. Tell us what works and what doesn\'t.'), el('div', 'row', button('', D.notes.length ? `Playtest notes (${D.notes.length})` : 'Playtest notes', notes), button('', 'Invite a tester', invite)))] : [];
-    const p = sheet('hub', title('Daily Games', shut, el('span', 'pill', el('i', 'coin'), save.coins.toLocaleString('en-US'))), earn, chips, tiles, ...test); const on = chips.querySelector('button.on'); if (on) chips.scrollLeft = on.offsetLeft - chips.clientWidth / 2 + 24; return p;
+    const p = sheet('hub', topbar('Daily Games', el('span', 'pill', el('i', 'coin'), save.coins.toLocaleString('en-US'))), earn, chips, tiles, ...test); const on = chips.querySelector('button.on'); if (on) chips.scrollLeft = on.offsetLeft - chips.clientWidth / 2 + 24; return p;
   }
   // Days past the first ten come in one small file, fetched the first time it's needed
   function fetching(then) { sheet('small', el('h2', '', 'Just a second…'), el('p', '', "Getting today's puzzles.")); const mine = panel; return stock().then(() => { if (panel === mine) { shut(); then(); } }, () => { if (panel === mine) sheet('small', el('h2', '', "Couldn't load the puzzles"), el('p', '', 'Check your connection and try again.'), button('big', 'Try again', () => fetching(then)), button('link', 'Close', shut)); }); }
@@ -58,7 +58,7 @@ export function dailies(app) {                               // app: { save, sto
       const go = () => { rv.start({ day, skin: app.skin(), ghost: from, showGhost: D.ghost, quick, env: { sfx, rush: app.rush, calm, started() { }, finish: ran } }); paintGhost(); play(); };
       if (wasRun && rv.day === day) go(); else { app.curtain(C.ARENAS[run.worldOf(day) - 1], go); } bar(); return;
     }
-    let G = kept[key(kind, day)]; if (!G || G.over) { const st = { ms: 0, going: false }, env = { skin: app.skin(), sfx, calm, ms: () => st.ms, begin() { st.going = true; }, won: () => solved(), tip: t => { $('.tip').textContent = t; }, changed: paint }; $('.tip').textContent = ''; now = { kind, day, st, friend: !!friend }; G = new GAMES[kind](puzzle(kind, day), env); G.st = st; kept[key(kind, day)] = G; } else { G.env.skin = app.skin(); G.tips(); }
+    let G = kept[key(kind, day)]; if (!G || G.over) { const st = { ms: 0, going: false }, env = { skin: app.skin(), sfx, calm, ms: () => st.ms, begin() { st.going = true; }, won: () => solved(), tip: t => { $('.tip').textContent = t; }, changed: paint }; $('.tip').textContent = ''; now = { kind, day, st, friend: !!friend }; G = new GAMES[kind](puzzle(kind, day), env); G.st = st; kept[key(kind, day)] = G; } else { G.env.skin = app.skin(); G.up(); G.release?.(); G.tips(); }
     now = { kind, day, st: G.st, G, friend: !!friend }; bar(); size(); paint(); play();
   }
   function play() { cancelAnimationFrame(raf); prev = performance.now(); raf = requestAnimationFrame(frame); }
@@ -82,7 +82,8 @@ export function dailies(app) {                               // app: { save, sto
   for (const t of ['pointerup', 'pointercancel']) root.addEventListener(t, e => { if (e.pointerId !== held) return; held = null; if (now) now.kind === 'run' ? rv.up() : now.G.up(); });
   const KEY = { ArrowRight: 0, KeyD: 0, ArrowDown: 1, KeyS: 1, ArrowLeft: 2, KeyA: 2, ArrowUp: 3, KeyW: 3 };
   addEventListener('keydown', e => { if (!now || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === 'Escape') return panel ? now.kind === 'run' && rv.paused && resume() : back(); if (panel) return; const d = KEY[e.code]; if (d !== undefined) { e.preventDefault(); if (now.kind === 'run') { if (d === 0 || d === 2) rv.key(d ? 'l' : 'r', true); } else if (!e.repeat || now.kind !== 'maze') now.G.key(d); } else if (e.code === 'KeyZ' && now.G) now.G.undo(); else if (e.code === 'KeyR' && now.kind === 'run') begin('run', now.day, true); });
-  addEventListener('keyup', e => { const d = KEY[e.code]; if (now?.kind === 'run' && (d === 0 || d === 2)) rv.key(d ? 'l' : 'r', false); });
+  addEventListener('keyup', e => { const d = KEY[e.code]; if (now?.kind === 'run' && (d === 0 || d === 2)) rv.key(d ? 'l' : 'r', false); else if (d !== undefined) now?.G?.release?.(d); });
+  addEventListener('blur', () => now?.G?.release?.());
   function back() { if (!now) return; if (now.kind === 'run' && !rv.told) return pause(); hub(); }
   function pause() { if (rv.paused || rv.me.s.done) return; rv.paused = true; app.rush(0.001); sheet('small', el('h2', '', 'Paused'), el('p', '', 'This attempt is on hold.'), button('big', 'Resume', resume), el('div', 'row', button('', 'Start again', () => begin('run', now.day, true)), button('', 'All games', () => hub()))); }
   function resume() { shut(); rv.paused = false; rv.wait = 0.66; rv.count = 1; prev = performance.now(); }

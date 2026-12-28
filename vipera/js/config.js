@@ -3,7 +3,7 @@
 export const R = 60;                    // planet radius
 export const HUNT_TIME = 90;            // seconds to grow
 export const BOSS_TIME = 60;            // seconds for the showdown
-export const SEG = 0.5;                 // body length added per level
+export const SEG = 0.45;                // body length added per level
 
 export const FOOD_COUNT = 480;
 export const FOOD_RATE = 8;              // crumbs regrown per second across the whole planet
@@ -21,8 +21,8 @@ export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // --- Everything the Tweaks panel can change -----------------------------------
 // TWEAKS holds the defaults. TUNE is the live copy the game reads, so a slider takes effect at once, mid-round.
 export const TWEAKS = {
-  rivals: 28, aggr1: 0.2, aggr15: 0.45, speed1: 0.88, speed15: 1, bossSize: 1, bossSpeed: 1, bossHit: 0.2,
-  speed: 1, turn: 1, ease: 5.5, build: 0.17, stick: 1, zoom: 1, shake: 1, long: SEG, thick: 0.14,
+  rivals: 28, aggr1: 0.2, aggr15: 0.6, speed1: 0.88, speed15: 1, bossSize: 1, bossSpeed: 1, bossHit: 0.2,
+  speed: 1, turn: 1, ease: 5.5, build: 0.17, stick: 1, zoom: 1, shake: 1, long: SEG, thick: 0.11,
   hunt: HUNT_TIME, boss: BOSS_TIME, food: FOOD_COUNT, regrow: FOOD_RATE, foodSize: 1, dropLife: DROP_LIFE,
   each: POWER_EACH, wait: POWER_WAIT, power: POWER_TIME, boost: SPEED_BOOST, magnet: MAGNET_RANGE, beacon: 1,
 };
@@ -69,9 +69,9 @@ export function viewExtents(L, aspect) {
 }
 
 // --- Difficulty ------------------------------------------------------------
-export const TWEAKS_VERSION = 3;           // bump when defaults change, so saved copies of old defaults are refreshed
-export const OLD_TWEAKS = { aggr15: [0.5, 0.32], speed15: [0.95] };
-export const GONE_TWEAKS = { boss1: 0.6, boss15: 1.2 };       // sliders that no longer exist, kept so a tester's old values can still be reported
+export const TWEAKS_VERSION = 4;           // bump when defaults change, so saved copies of old defaults are refreshed
+export const OLD_TWEAKS = { aggr15: [0.5, 0.32, 0.45], speed15: [0.95], long: [0.5], thick: [0.14] };
+export const GONE_TWEAKS = ['boss1', 'boss15'];       // sliders that no longer exist
 // 45 levels: three on each world, every one a little harder than the last. Nothing here depends on how big you get.
 export const LEVELS = 45, EACH = 3;
 export const worldOf = stage => Math.ceil(stage / EACH), firstOf = world => (world - 1) * EACH + 1;
@@ -101,7 +101,7 @@ export const ARENAS = ['Circuit Board', 'Clockwork Steampunk', 'Lunar Craters', 
 // Small things are few, and a snake that has grown enough flattens them: thin posts and walls first, then stones, thick posts
 // and finally whole blocks. smashAt: the size it takes. Ramps never break, but a giant can climb them from any side.
 export const smashAt = o => o.type === 'ramp' ? Infinity : Math.round(o.type === 'circle' ? 130 * o.rad - 40 : Math.min(o.hx, o.hy) < 1.2 ? 120 : 100 * Math.min(o.hx, o.hy) + 60);
-export const climbOf = r => Math.max(0.8, (r - 1.6) * 2.4);    // how tall a lip a snake of this thickness can climb onto
+export const climbOf = r => Math.max(0.8, (r - 1.364) * 3.055);    // how tall a lip a snake of this thickness can climb onto
 export const RAMPS = 8;
 export const LAYOUT = [
   { big: 17, tall: 9, pair: 5, slot: 5, trio: 3 },                         // Circuit Board

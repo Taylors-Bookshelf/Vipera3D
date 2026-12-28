@@ -3,7 +3,7 @@ import { INK, TAU, box, clamp, dot, lerp, mix, snake, word } from './paint2d.js'
 import * as run from './run.js';
 import { clock } from './runview.js';
 import { seeded } from './sim.js';
-const NAME = { coil: 'Coil', burrow: 'Burrow', maze: 'Maze', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18], maze: [4, 9] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
+const NAME = { coil: 'Coil', burrow: 'Burrow', maze: 'Maze', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18], maze: [3, 7] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
 const WORLD = { 1: ['#12303e', '#2a6f86'], 2: ['#3a1f33', '#a0603c'], 3: ['#17143a', '#6a67a0'], 4: ['#123c46', '#3f9a66'], 5: ['#5a5a9a', '#c9a9c4'], 6: ['#a5483f', '#f2a66a'], 7: ['#2b3f94', '#8fc4f5'], 8: ['#2c1a50', '#8a5fb8'], 9: ['#2a0f1c', '#b34a2e'], 10: ['#a4539c', '#ffa9c8'], 11: ['#1f4a44', '#7fb04e'], 12: ['#1b1242', '#6b5bc4'], 13: ['#1c7390', '#e6bd84'], 14: ['#33402a', '#8aa03e'], 15: ['#130a36', '#6a48b8'] };
 // How quick each stretch was: one colour per egg.
 export const pace = (kind, legs) => legs.map((t, i) => { const s = (t - (legs[i - 1] || 0)) / 1000, [a, b] = PACE[kind]; return s <= a ? 0 : s <= b ? 1 : 2; });
