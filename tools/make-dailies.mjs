@@ -7,6 +7,19 @@ import fs from 'fs'; import { seeded } from '../vipera/js/sim.js'; import { besi
 const [kind, a1, a2, a3] = process.argv.slice(2), dir = kind === 'join' ? a1 : a3, t0 = Date.now(), late = () => Date.now() - t0 > a2 * 1000;
 const range = k => [...Array(k).keys()], pick = (r, a) => a[Math.floor(r() * a.length)], keep = (name, all) => { fs.writeFileSync(`${dir}/${name}.json`, JSON.stringify(all)); console.log(name, all.length, 'in', Math.round((Date.now() - t0) / 1000), 's'); };
 
+// Dead ends for a maze: walls off side passages that the best way doesn't use, so the fewest turns stay the same but a wrong way
+// can leave you stuck. Everything can still be reached, and there's always more than one way to start wrong.
+export function deadEnds(p, seed) {
+  const N = p.w * p.h, best = maze.solve(p), key = (a, b) => Math.min(a, b) * N + Math.max(a, b), used = new Set(best.cells.slice(1).map((c, i) => key(best.cells[i], c))), want = Math.round(N / 11), deg = (o, c) => [0, 1, 2, 3].filter(d => o[c] >> d & 1).length;
+  const whole = o => { const seen = new Set([p.start]); for (const c of seen) for (let d = 0; d < 4; d++) if (o[c] >> d & 1) seen.add(beside(p, c, d)); return seen.size; }, all = whole(p.open); let top = null;
+  for (let t = 0; t < 40; t++) {
+    const r = seeded(seed * 41 + t), open = [...p.open], sides = range(N).flatMap(c => [0, 1].filter(d => open[c] >> d & 1).map(d => [r(), c, d])).sort((a, b) => a[0] - b[0]); let ends = 0;
+    for (const [, c, d] of sides) { if (ends >= want) break; const x = beside(p, c, d); if (used.has(key(c, x)) || c === p.exit || x === p.exit || deg(open, c) > 2 && deg(open, x) > 2 || deg(open, c) < 2 || deg(open, x) < 2) continue; const was = [open[c], open[x]]; open[c] &= ~(1 << d); open[x] &= ~(1 << (d + 2) % 4); if (whole(open) < all) [open[c], open[x]] = was; else ends += [c, x].filter(k => deg(open, k) === 1).length; }
+    const q = { ...p, open }, b = maze.solve(q, undefined, undefined, undefined, true), score = ends + (b.turns > best.turns ? 4 : 0); if (!top || score > top.score) top = { score, open };
+  }
+  return { ...p, open: top.open };
+}
+
 if (kind === 'coil') {
   const SIZES = [[[5, 5, 1], [5, 6, 2]], [[5, 6, 2], [6, 6, 2]], [[6, 6, 2], [6, 6, 3]], [[6, 6, 3], [6, 7, 2]], [[6, 7, 3], [6, 7, 4]], [[6, 7, 2], [7, 7, 3]], [[7, 7, 4], [7, 8, 4]]][+a1], all = [];
   for (let seed = 1 + a1 * 1e6; !late() && all.length < WEEKS * 1.5; seed++) {
@@ -48,11 +61,11 @@ if (kind === 'maze') {
     const st = [start], u = new Set([start, exit]); while (st.length) { const k = st[st.length - 1], o = [0, 1, 2, 3].filter(d => beside(g, k, d) >= 0 && !u.has(beside(g, k, d))); if (!o.length) { st.pop(); continue; } const d = pick(r, o), x = beside(g, k, d); cut(k, d); u.add(x); st.push(x); }
     const deg = c => [0, 1, 2, 3].filter(d => open[c] >> d & 1).length; for (let k = 0; k < N; k++) if (k !== exit && deg(k) < 2) { const o = [0, 1, 2, 3].filter(d => { const x = beside(g, k, d); return x >= 0 && x !== exit && !(open[k] >> d & 1); }); if (o.length) cut(k, pick(r, o)); }
     cut(exit, 1);                                            // the gate opens onto the cell below it, and nothing else
-    if (range(N).some(k => k !== exit && [0, 1, 2, 3].filter(d => open[k] >> d & 1 && beside(g, k, d) !== exit).length < 2)) continue;     // never a dead end, even while the gate is shut
+    if (range(N).some(k => k !== exit && [0, 1, 2, 3].filter(d => open[k] >> d & 1 && beside(g, k, d) !== exit).length < 2)) continue;     // no dead ends yet: deadEnds puts them where they do the most harm
     const eggs = []; for (let t = 0; t < 400 && eggs.length < eggN; t++) { const e = Math.floor(r() * N); if (e !== start && e !== exit && e !== exit + w && eggs.every(x => Math.abs(x % w - e % w) + Math.abs(Math.floor(x / w) - Math.floor(e / w)) > 2)) eggs.push(e); } if (eggs.length < eggN) continue;
     const p = { w, h, open, start, exit, eggs }, a = maze.solve(p), b = maze.solve(p, undefined, undefined, undefined, true); if (!a || !b || a.turns < 5) continue;
     if (b.turns - a.turns < 1) continue;                     // the shortest way shouldn't also be the obvious one
-    all.push({ score: b.steps, p });
+    all.push({ score: b.steps, p: deadEnds(p, seed) });
   }
   keep('maze-' + a1, all);
 }

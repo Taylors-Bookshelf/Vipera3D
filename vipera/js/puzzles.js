@@ -8,11 +8,9 @@ export const heading = (p, a, b) => [0, 1, 2, 3].find(d => beside(p, a, d) === b
 // --- Coil: one snake, laid over every square, picking up the eggs in order -------------------------------------------
 // p: { w, h, rocks, eggs (first is where it hatches, last is where it ends), sol }
 export const coil = {
-  // The path after touching cell c: a free neighbour extends it, and the square it just came from takes one step back.
-  // Any other covered square is simply in the way, so brushing against the body never undoes anything.
+  // The path after touching cell c: a free neighbour extends it, and anything else changes nothing. There's no going back, so it can get stuck.
   put(p, path, c) {
-    const at = path.indexOf(c); if (at >= 0) return at === path.length - 2 ? path.slice(0, -1) : path;
-    if (p.rocks.includes(c) || heading(p, path[path.length - 1], c) < 0) return path;
+    if (path.includes(c) || p.rocks.includes(c) || heading(p, path[path.length - 1], c) < 0) return path;
     const e = p.eggs.indexOf(c); if (e > 0 && e !== coil.got(p, path) || e === p.eggs.length - 1 && path.length < coil.size(p) - 1) return path;   // in order, and the last egg only once every other square is covered
     return [...path, c];
   },
@@ -49,27 +47,12 @@ export const burrow = {
 };
 
 // --- Maze: gather the eggs, then out by the gate in the fewest turns ------------------------------------------------------
-// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never turns round, so a wrong way has to be walked out of.
+// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never turns round, so a dead end is the end of that try.
 export const maze = {
   all: p => (1 << p.eggs.length) - 1,
   open: (p, c, d, got) => !!(p.open[c] >> d & 1) && (beside(p, c, d) !== p.exit || got === maze.all(p)),
   // Ways on from a cell when you arrived heading d (-1: anywhere).
   ways: (p, c, d, got) => [0, 1, 2, 3].filter(e => maze.open(p, c, e, got) && (d < 0 || e !== (d + 2) % 4)),
-  // The squares that lead from a (heading d) to b in at most `far` steps without turning round, or null. Straight on is tried
-  // first. This is how a finger's path is turned into squares. With `drawn`, a set of squares, all but one of those between must be in it.
-  hop(p, a, d, b, got, far = 2, drawn = null) {
-    const seen = new Set(); let edge = [[a, d, got, null, 0]];
-    for (let i = 0; i < far; i++) {
-      const next = [];
-      for (const n of edge) for (const e of maze.ways(p, n[0], n[1], n[2]).sort((x, y) => (y === n[1]) - (x === n[1]))) {
-        const x = beside(p, n[0], e), g = p.eggs.indexOf(x), m = [x, e, g >= 0 ? n[2] | 1 << g : n[2], n, n[4] + (drawn && !drawn.has(x) ? 1 : 0)];
-        if (x === b) { const way = []; for (let k = m; k[3]; k = k[3]) way.unshift(k[0]); return way; }
-        const id = (x * 4 + e) * 2 + m[4]; if (m[4] < 2 && !seen.has(id)) { seen.add(id); next.push(m); }
-      }
-      edge = next;
-    }
-    return null;
-  },
   // The fewest turns (then squares) from a cell to the gate by way of every egg still left: { turns, steps, cells }. byLength swaps the two.
   solve(p, c = p.start, d = -1, got = 0, byLength = false) {
     const best = new Map(), bins = [[[c, d, got, 0, 0, null]]];

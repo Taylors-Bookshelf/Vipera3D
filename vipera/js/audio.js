@@ -1,7 +1,7 @@
 // Small synthesised arcade sounds, and the two tunes from music.js. No audio files.
 import { render } from './music.js';
 let ctx, out, songs, combo = 0, last = 0, want = null, duck = 1, playing = null, hold = 0;
-let air = null; const mix = { sfx: 0.7, sfxOn: true, music: 0.6, musicOn: true }, loops = {}, glide = (g, v, t = 0.12) => { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(v, ctx.currentTime, t); };
+const mix = { sfx: 0.7, sfxOn: true, music: 0.6, musicOn: true }, loops = {}, glide = (g, v, t = 0.12) => { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(v, ctx.currentTime, t); };
 // Browsers only allow sound after a tap or key press, so everything starts here.
 // iPhones have three traps: the silent switch mutes this kind of sound unless the page says it is playing media; a call or
 // a trip to the home screen can leave the sound stopped; and sometimes it says it's running when it isn't. Each tap checks all three.
@@ -16,7 +16,7 @@ const stuck = () => { const n = performance.now(), dead = ctx.state === 'running
 export function unlock() {
   try {
     session(); oldPhone(); if (hum?.paused) hum.play().catch(() => {});
-    if (ctx && (ctx.state === 'closed' || stuck())) { ctx.close?.().catch?.(() => {}); ctx = playing = air = null; seenWhen = 0; }
+    if (ctx && (ctx.state === 'closed' || stuck())) { ctx.close?.().catch?.(() => {}); ctx = playing = null; seenWhen = 0; }
     if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); const c = ctx.createDynamicsCompressor(); c.connect(ctx.destination); out = ctx.createGain(); out.connect(c); songs = ctx.createGain(); songs.gain.value = 0; songs.connect(c); level(); follow(); }
     if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
   } catch { ctx = null; }
@@ -40,11 +40,8 @@ function tone(f, f2, dur, type = 'square', g = 0.2, at = 0) {
   o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur); a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(g, t + 0.008); a.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(a).connect(out); o.start(t); o.stop(t + dur + 0.02);
 }
 function noise(dur, f, g = 0.3) { if (!ctx || !mix.sfxOn) return; const n = ctx.sampleRate * dur | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2; const s = ctx.createBufferSource(), q = ctx.createBiquadFilter(), a = ctx.createGain(); s.buffer = b; q.type = 'lowpass'; q.frequency.value = f; a.gain.value = g; s.connect(q).connect(a).connect(out); s.start(); }
-// Rushing air for the Run (0 off, 1 flat out), and the music picking up a touch with it.
-export function rush(k) {
-  if (!ctx) return; if (!air && k > 0) { const n = ctx.sampleRate * 2, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < n; i++) { v = v * 0.86 + (Math.random() * 2 - 1) * 0.14; d[i] = v * 2.4 * Math.min(1, i / 4000, (n - i) / 4000); } const src = ctx.createBufferSource(), q = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = b; src.loop = true; q.type = 'bandpass'; q.Q.value = 0.8; g.gain.value = 0; src.connect(q).connect(g).connect(out); src.start(); air = { src, q, g }; }
-  if (air) { glide(air.g, k * k * 0.5); air.q.frequency.setTargetAtTime(350 + 1500 * k, ctx.currentTime, 0.1); if (k <= 0) { air.src.stop(ctx.currentTime + 0.5); air = null; } } if (playing) playing.src.playbackRate.setTargetAtTime(1 + 0.07 * k, ctx.currentTime, 0.3);
-}
+// In the Run, the music picks up a touch as you get faster (0 to 1).
+export function rush(k) { if (ctx && playing) playing.src.playbackRate.setTargetAtTime(1 + 0.07 * k, ctx.currentTime, 0.3); }
 const step = () => { const n = performance.now(); combo = n - last < 700 ? Math.min(combo + 1, 14) : 0; last = n; return 2 ** ([0, 2, 4, 7, 9][combo % 5] / 12 + Math.floor(combo / 5)); };
 export const sfx = {
   food: () => { const k = step(); tone(440 * k, 620 * k, 0.07, 'triangle', 0.26); },

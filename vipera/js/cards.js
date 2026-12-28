@@ -3,6 +3,7 @@ import { INK, TAU, box, clamp, dot, lerp, mix, snake, word } from './paint2d.js'
 import * as run from './run.js';
 import { clock } from './runview.js';
 import { seeded } from './sim.js';
+import { dateName } from './release.js';
 const NAME = { coil: 'Coil', burrow: 'Burrow', maze: 'Maze', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18], maze: [4, 9] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
 const WORLD = { 1: ['#12303e', '#2a6f86'], 2: ['#3a1f33', '#a0603c'], 3: ['#17143a', '#6a67a0'], 4: ['#123c46', '#3f9a66'], 5: ['#5a5a9a', '#c9a9c4'], 6: ['#a5483f', '#f2a66a'], 7: ['#2b3f94', '#8fc4f5'], 8: ['#2c1a50', '#8a5fb8'], 9: ['#2a0f1c', '#b34a2e'], 10: ['#a4539c', '#ffa9c8'], 11: ['#1f4a44', '#7fb04e'], 12: ['#1b1242', '#6b5bc4'], 13: ['#1c7390', '#e6bd84'], 14: ['#33402a', '#8aa03e'], 15: ['#130a36', '#6a48b8'] };
 // How quick each stretch was: one colour per egg.
@@ -33,15 +34,19 @@ function piste(g, r, skin) {
 export function card(r, skin) {
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1080; c.height = 1350; g.scale(2, 2); const wd = WORLD[run.worldOf(r.day)], light = r.kind !== 'coil', ink = light ? '#fff' : INK; const a = g.createLinearGradient(0, 0, 0, 675); a.addColorStop(0, r.kind === 'run' ? wd[0] : { coil: '#ffc04d', burrow: '#8a5636', maze: '#2f9f4f' }[r.kind]); a.addColorStop(1, r.kind === 'run' ? wd[1] : { coil: '#ffb02e', burrow: '#5a3426', maze: '#1c7340' }[r.kind]); g.fillStyle = a; g.fillRect(0, 0, 540, 675);
   if (r.kind === 'run') { const q = seeded(r.day); for (let i = 0; i < 60; i++) dot(g, q() * 540, q() * 400, 0.8 + q() * 1.5, '#ffffff70'); }
-  word(g, 'Daily ' + NAME[r.kind], 30, 44, 34, ink, 0, 'left'); word(g, 'Day ' + r.day, 510, 44, 26, ink, 0, 'right'); g.save(); g.translate(0, 76); art(g, r, skin); g.restore();
-  word(g, big(r), 270, 478, r.kind === 'run' ? 92 : 100, ink); const [note, key] = lines(r); const f = '900 '; g.font = f + '21px Nunito, sans-serif'; g.fillStyle = ink; g.textAlign = 'center'; g.fillText(note, 270, 544); g.font = f + '14.5px Nunito, sans-serif'; g.fillText(key, 270, 576);
+  word(g, 'Daily ' + NAME[r.kind], 30, 44, 34, ink, 0, 'left'); word(g, dateName(r.day, 'short'), 510, 44, 26, ink, 0, 'right'); g.save(); g.translate(0, 76); art(g, r, skin); g.restore();
+  word(g, big(r), 270, 478, r.kind === 'run' ? 92 : 100, ink); if (perfect(r)) { g.save(); g.translate(270, 398); g.rotate(-0.05); box(g, -92, -24, 184, 48, 24, INK); word(g, 'Perfect!', 0, 2, 32, '#ffd23f'); g.restore(); } const [note, key] = lines(r); const f = '900 '; g.font = f + '21px Nunito, sans-serif'; g.fillStyle = ink; g.textAlign = 'center'; g.fillText(note, 270, 544); g.font = f + '14.5px Nunito, sans-serif'; g.fillText(key, 270, 576);
   g.fillStyle = INK; g.fillRect(0, 603, 540, 72); word(g, r.kind === 'run' ? 'Can you catch my ghost?' : 'Can you beat it?', 30, 640, 27, '#fff', 0, 'left'); word(g, '3D', 510, 640, 28, '#ffd23f', 0, 'right'); g.font = '28px "Lilita One", Nunito, sans-serif'; const w3 = g.measureText('3D').width; word(g, 'Vipera ', 510 - w3, 640, 28, '#fff', 0, 'right'); return c;
 }
 const times = (n, one) => n === 0 ? 'no ' + one + 's' : n + ' ' + one + (n > 1 ? 's' : ''), cap = t => t[0].toUpperCase() + t.slice(1);
 export const short = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-// Burrow and Maze are won on moves and turns, with the time deciding a tie. Coil and the Run are won on time.
+// Burrow and Maze are won on moves and turns. After that, and in Coil from the start, fewer restarts win, and then the time. The Run is won on time.
 export const counted = kind => kind === 'burrow' ? 'moves' : kind === 'maze' ? 'turns' : '';
 export const big = r => r.kind === 'run' ? clock(r.ms) : counted(r.kind) ? r.moves + ' ' + counted(r.kind) : short(r.ms);
-export const ahead = (a, b) => counted(a.kind) && a.moves !== b.moves ? a.moves < b.moves : a.ms < b.ms;
-export const lines = r => r.kind === 'run' ? [cap(`${times(r.bumps, 'bump')}, top speed held for ${(r.top / 120).toFixed(1)} s`), 'My exact line, start to finish. Gold: top speed. Red: a bump.'] : [r.kind === 'coil' ? cap(times(r.hints, 'hint')) : `${r.moves === r.par ? 'The fewest possible' : 'Fewest possible is ' + r.par}. ${short(r.ms)}, ${times(r.hints, 'hint')}`, 'One band per egg: green quick, yellow steady, white slow'];
-export function caption(r, link) { const sq = r.kind === 'run' ? parts(r.day, r.steer).marks.map(k => '🟩🟨🟥'.match(/./gu)[k]).join('') : pace(r.kind, r.legs).map(k => '🟩🟨⬜'.match(/./gu)[k]).join(''); return `Vipera ${NAME[r.kind]}, day ${r.day}\n${big(r)}${r.kind === 'coil' ? ', ' + times(r.hints, 'hint') : r.kind === 'run' ? ', ' + times(r.bumps, 'bump') : ` (fewest ${r.par}), ${short(r.ms)}`}\n${sq}` + (link ? '\n' + link : ''); }
+const order = (r, kind) => [counted(kind) ? r.moves : 0, r.restarts || 0, r.ms];
+export const ahead = (a, b) => { const x = order(a, a.kind), y = order(b, a.kind), i = x.findIndex((v, i) => v !== y[i]); return i >= 0 && x[i] < y[i]; };
+// A perfect puzzle: no restarts, no hints, and in Burrow and Maze the fewest moves or turns there can be.
+export const perfect = r => r.kind !== 'run' && r.restarts === 0 && !r.hints && (r.par === undefined || r.moves === r.par);
+export const full = r => r.kind === 'run' ? clock(r.ms) : [big(r), times(r.restarts || 0, 'restart'), ...(counted(r.kind) ? [short(r.ms)] : [])].join(', ');
+export const lines = r => r.kind === 'run' ? [cap(`${times(r.bumps, 'bump')}, top speed held for ${(r.top / 120).toFixed(1)} s`), 'My exact line, start to finish. Gold: top speed. Red: a bump.'] : [(r.par === undefined ? '' : r.moves === r.par ? 'The fewest possible. ' : `Fewest is ${r.par}. `) + cap(times(r.restarts || 0, 'restart')) + ', ' + times(r.hints, 'hint') + (counted(r.kind) ? ', ' + short(r.ms) : ''), 'One band per egg: green quick, yellow steady, white slow'];
+export function caption(r, link) { const sq = r.kind === 'run' ? parts(r.day, r.steer).marks.map(k => '🟩🟨🟥'.match(/./gu)[k]).join('') : pace(r.kind, r.legs).map(k => '🟩🟨⬜'.match(/./gu)[k]).join(''); return `Vipera ${NAME[r.kind]}, ${dateName(r.day)}\n${r.kind === 'run' ? big(r) + ', ' + times(r.bumps, 'bump') : perfect(r) ? `Perfect! ${full(r)}` : full(r)}\n${sq}` + (link ? '\n' + link : ''); }

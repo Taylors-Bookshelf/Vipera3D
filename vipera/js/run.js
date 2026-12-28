@@ -76,11 +76,11 @@ const AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 export const pack = steer => { let out = ''; for (let i = 0; i < steer.length;) { let n = 1; while (steer[i + n] === steer[i] && n < 66) n++; if (n > 3) { out += '~' + AZ[steer[i]] + AZ[n - 4]; i += n; } else out += AZ[steer[i++]]; } return out; };   // ~ marks a held position
 export const unpack = t => { const out = []; for (let i = 0; i < t.length; i++) if (t[i] === '~') { const v = AZ.indexOf(t[++i]), n = AZ.indexOf(t[++i]) + 4; for (let k = 0; k < n; k++) out.push(v); } else out.push(AZ.indexOf(t[i])); return out.every(v => v >= 0 && v < 64) ? out : null; };
 const clean = s => String(s || '').replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 14);
-export const encode = c => [c.kind === 'run' || c.kind === 'maze' ? 'V2' : 'V1', c.kind, c.day, encodeURIComponent(clean(c.name)) || '-', ...(c.kind === 'run' ? [c.skin, pack(c.steer)] : [c.ms, c.moves])].join('.');
+export const encode = c => [c.kind === 'run' || c.kind === 'maze' ? 'V2' : 'V1', c.kind, c.day, encodeURIComponent(clean(c.name)) || '-', ...(c.kind === 'run' ? [c.skin, pack(c.steer)] : [c.ms, c.moves + '-' + (c.restarts || 0)])].join('.');
 export function decode(text) {
   const m = /V[12]\.(run|coil|burrow|maze)\.(\d{1,4})\.([^.\s]*)\.([a-z0-9]+)\.([\w~-]+)/.exec(String(text || '')); if (!m) return null; let name = ''; try { name = clean(decodeURIComponent(m[3])); } catch { }
   const c = { kind: m[1], day: +m[2], name: name === '-' ? '' : name }; if (!c.day) return null;
   if (m[0].startsWith('V1') && (c.kind === 'run' || c.kind === 'maze')) return { ...c, old: true };
-  if (c.kind !== 'run') { c.ms = +m[4]; c.moves = +m[5]; return c.ms > 0 && c.moves >= 0 ? c : null; }
+  if (c.kind !== 'run') { const [moves, again = 0] = m[5].split('-').map(Number); Object.assign(c, { ms: +m[4], moves, restarts: again }); return c.ms > 0 && moves >= 0 && again >= 0 ? c : null; }
   c.skin = m[4]; c.steer = unpack(m[5]); if (!c.steer || c.steer.length < 60 || c.steer.length > 6000) return null; const s = replay(track(c.day), c.steer); if (!s.done) return null; c.ms = s.ms; return c;   // the time is raced again, never taken on trust
 }
