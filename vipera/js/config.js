@@ -31,7 +31,7 @@ export const TUNE = { ...TWEAKS };
 // --- Size curves -----------------------------------------------------------
 export const radiusOf = L => 0.5 + TUNE.thick * Math.sqrt(Math.max(0, L - 1));
 export const lengthOf = L => 3.2 * radiusOf(L) + TUNE.long * L;
-export const speedOf = L => 8 * TUNE.speed * (1 + 0.22 * L / (L + 80));      // big = slightly faster
+export const speedOf = L => 8.8 * TUNE.speed * (1 + 0.22 * L / (L + 80));      // big = slightly faster
 // ease: how gently a turn settles onto the new heading (lower = softer). build: seconds for a turn to reach full rate, so
 // steering never snaps. bossHit: the most of you the boss can knock off with one hit that misses your head.
 // How hard you steer follows how far you drag: a short drag is a gentle curve, a long one a full turn.

@@ -1,4 +1,4 @@
-// The rules of Coil, Burrow and Maze, with no drawing in them. The game, the generator (tools/make-dailies.mjs) and the
+// The rules of Coil and Burrow, with no drawing in them. The game, the generator (tools/make-dailies.mjs) and the
 // tests all use this one file, so a puzzle that was proven solvable is solvable under exactly the rules people play by.
 // Cells are numbered row by row. Directions: 0 right, 1 down, 2 left, 3 up.
 export const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -41,25 +41,6 @@ export const burrow = {
         const k = key(n); if (!seen.has(k)) { seen.add(k); q.push([n, i, d]); }
       }
       if (!ways) dead++;
-    }
-    return null;
-  },
-};
-
-// --- Maze: gather the eggs, then out by the gate in the fewest turns ------------------------------------------------------
-// p: { w, h, open (one bit per direction), start, exit, eggs }. The snake never turns round, so a dead end is the end of that try.
-export const maze = {
-  all: p => (1 << p.eggs.length) - 1,
-  open: (p, c, d, got) => !!(p.open[c] >> d & 1) && (beside(p, c, d) !== p.exit || got === maze.all(p)),
-  // Ways on from a cell when you arrived heading d (-1: anywhere).
-  ways: (p, c, d, got) => [0, 1, 2, 3].filter(e => maze.open(p, c, e, got) && (d < 0 || e !== (d + 2) % 4)),
-  // The fewest turns (then squares) from a cell to the gate by way of every egg still left: { turns, steps, cells }. byLength swaps the two.
-  solve(p, c = p.start, d = -1, got = 0, byLength = false) {
-    const best = new Map(), bins = [[[c, d, got, 0, 0, null]]];
-    for (let v = 0; v < bins.length; v++) for (const n of bins[v] || []) {
-      const [k, e, m, turns, steps] = n, id = k * 64 * 5 + (e + 1) * 64 + m; if (best.has(id)) continue; best.set(id, 1);
-      if (k === p.exit) { const cells = []; for (let a = n; a; a = a[5]) cells.unshift(a[0]); return { turns, steps, cells }; }
-      for (const w of maze.ways(p, k, e, m)) { const x = beside(p, k, w), g = p.eggs.indexOf(x), t = e >= 0 && w !== e ? 1 : 0; (bins[v + (byLength ? 100 + t : t * 100 + 1)] ||= []).push([x, w, g >= 0 ? m | 1 << g : m, turns + t, steps + 1, n]); }
     }
     return null;
   },

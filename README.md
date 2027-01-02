@@ -1,6 +1,6 @@
 # Vipera 3D
 
-A 3D snake game on tiny planets: 45 levels across 15 worlds, and four daily games (Run, Coil, Burrow and Maze). It runs in the browser on phones and computers.
+A 3D snake game on tiny planets: 45 levels across 15 worlds, and three daily games (Run, Coil and Burrow). It runs in the browser on phones and computers.
 
 **Play it:** https://taylors-bookshelf.github.io/Vipera3D/
 

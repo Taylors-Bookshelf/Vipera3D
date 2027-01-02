@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Vipera 3D</title>
-<meta name="description" content="Steer a snake around tiny planets, beat the boss, then race friends on four daily puzzles and runs.">
+<meta name="description" content="Steer a snake around tiny planets, beat the boss, then race friends in the daily games.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#2a1766">
-<meta property="og:type" content="website"><meta property="og:title" content="Vipera 3D"><meta property="og:description" content="Steer a snake around tiny planets, beat the boss, then race friends on four daily puzzles and runs.">
+<meta property="og:type" content="website"><meta property="og:title" content="Vipera 3D"><meta property="og:description" content="Steer a snake around tiny planets, beat the boss, then race friends in the daily games.">
 <meta property="og:url" content="https://taylors-bookshelf.github.io/Vipera3D/"><meta property="og:image" content="https://taylors-bookshelf.github.io/Vipera3D/icons/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="The Vipera 3D title over a tiny circuit board planet">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="manifest" href="manifest.webmanifest">
@@ -46,10 +46,10 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 .play{display:flex;flex-direction:column;align-items:center;gap:16px;padding-bottom:3vh}
 .play .big{width:min(310px,80vw);padding-left:12px;padding-right:12px}#dailyBtn{background:var(--sun);color:var(--ink);box-shadow:0 7px 0 var(--sun2)}#dailyBtn:active{box-shadow:0 2px 0 var(--sun2)}
 .scale{display:inline-block;width:.86em;height:.98em;border-radius:50% 50% 50% 50%/34% 34% 66% 66%;background:#2fc7a0;border:.13em solid #0f6b58;vertical-align:-.13em;margin-right:.28em}
-.world{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:2px solid var(--soft);scroll-margin:90px}.world img{flex:none;width:92px;height:92px;border-radius:50%;background:#2a1766}.world>div{flex:1}.world>div>b{font:400 21px/1.1 "Lilita One",Nunito,sans-serif;display:block;margin-bottom:8px}
-.world.shut img{filter:grayscale(.85) brightness(.75)}.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.trio button{position:relative;padding:7px 4px 6px;min-height:58px;line-height:1.1}.trio button b{display:block;font:400 25px/1 "Lilita One",Nunito,sans-serif}.trio small{font-size:13px;font-weight:700}
+#levels .card{width:min(820px,100%)}#worlds{display:grid;grid-template-columns:1fr 1fr;gap:16px}.world{background:var(--soft);border-radius:22px;overflow:hidden;scroll-margin:84px 0 12px}.world img{display:block;width:100%;height:auto;aspect-ratio:2;object-fit:cover;background:#2a1766}.world>div{padding:12px 14px 16px}.world>div>b{font:400 23px/1.1 "Lilita One",Nunito,sans-serif;display:block;margin-bottom:10px}.card #worlds .trio button:not(.next){background:var(--paper)}
+.world.shut img{filter:saturate(.6) brightness(.78)}.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.trio button{position:relative;padding:7px 4px 6px;min-height:58px;line-height:1.1}.trio button b{display:block;font:400 25px/1 "Lilita One",Nunito,sans-serif}.trio small{font-size:13px;font-weight:700}
 .card .trio button.next{background:var(--coral)!important;color:#fff;box-shadow:0 4px 0 var(--coral2)!important}.trio button.locked{opacity:1;color:#4a6670;box-shadow:none!important}.trio .lock{position:absolute;right:-5px;top:-6px;width:22px;height:22px;padding:3px;border-radius:50%;background:#4a6670;color:#fff;stroke-width:3}.trio em{position:absolute;right:-5px;top:-6px;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:#1f8a4c;color:#fff;font:900 11px/18px Nunito,sans-serif}
-@media(max-width:480px){#worlds small{font-size:12px}.world{gap:12px}.world img{width:74px;height:74px}.trio{gap:9px}}
+@media(max-width:640px){#worlds{grid-template-columns:1fr}}
 .up button[aria-checked=true]{background:var(--green)!important}.skins small{display:block}.skins+.up{margin-top:12px}#tweaks textarea{margin-top:10px}
 
 #hud{position:absolute;inset:0;pointer-events:none;padding:12px}
@@ -114,7 +114,7 @@ button.saving{background:linear-gradient(90deg,#ffe48a var(--got),#fff var(--got
 #grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}#grid button{padding:0;background:var(--soft);box-shadow:none}
 #load{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#2a1766;color:#fff;font:400 30px "Lilita One",Nunito,sans-serif;text-align:center;padding:24px}
 @media(max-width:700px){#board{width:128px;font-size:13px;padding:6px 9px}#bar{width:38vw}#bossbar{font-size:13px;padding:5px 9px 8px}#lvl{font-size:22px;padding:7px 11px 8px}#lvl small{font-size:13px}.logo{top:15vh}.up>div{padding:10px 12px}}
-@media(max-height:480px){#hud.soon #count{position:absolute;left:calc(50% - 50vw + max(28px,env(safe-area-inset-left)));top:70px;margin:0}#hud.final #say,#hud.final.showdown #say{top:31%}.play .ver{position:absolute;left:16px;bottom:10px}.logo{top:5vh}.logo h1{font-size:70px}.play{flex-direction:row;gap:14px;padding-bottom:0}.play .big{width:min(270px,42vw)}button.big{font-size:24px;padding:9px 38px 11px}.card{padding:14px 20px}.card h2{font-size:28px}.nums{margin:8px 0 10px}#say{top:31%}}
+@media(max-height:480px){#hud.soon #count{position:absolute;left:calc(50% - 50vw + max(28px,env(safe-area-inset-left)));top:70px;margin:0}#hud.final #say,#hud.final.showdown #say{top:31%}.play .ver{position:absolute;left:16px;bottom:10px}.logo{top:5vh}.logo h1{font-size:70px}.play{flex-direction:row;gap:14px;padding-bottom:0}.play .big{width:min(270px,42vw)}button.big{font-size:24px;padding:9px 38px 11px}.card{padding:14px 24px}.card h2{font-size:28px}.nums{margin:8px 0 10px}#say{top:31%}}
 @media(prefers-reduced-motion:reduce){#say,#hud::before{transition:none}#soundPop .card{animation:none}}
 @media (max-width:350px){#bar,.tweaking #bar{left:142px;width:112px}#bossbar{font-size:12px;padding:5px 6px 8px}.menu{padding:12px}.top,.top div{gap:7px}.pill{font-size:17px;padding:8px 12px}.shop header h2{font-size:28px}}
 @media (max-width:350px) and (orientation:portrait){#say{top:28.5%;font-size:25px}#say small{font-size:14px}}

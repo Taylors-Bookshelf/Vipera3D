@@ -2,7 +2,7 @@
 import * as C from './config.js';
 import { Match, buildTerrain, along, cross, dot, tangent, arc } from './sim.js';
 import { View, POWER_COLOR } from './view.js';
-import { sfx, unlock, setSound, music, prepare, sound, rush } from './audio.js';
+import { sfx, unlock, setSound, music, prepare, sound } from './audio.js';
 import { dailies } from './daily.js';
 import { BUILD, UNLOCK, VERSION } from './release.js';
 const num = n => n.toLocaleString('en-US');
@@ -270,7 +270,7 @@ const LOCK = '<svg class="i lock" viewBox="0 0 24 24" aria-hidden="true"><path d
 function levels() {
   const top = reached(); let here = null; show('levels');
   $('worlds').replaceChildren(...C.ARENAS.map((name, i) => {
-    const w = i + 1, first = C.firstOf(w), shut = first > top, pic = el('img'); pic.src = `worlds/${w}.jpg`; pic.alt = ''; pic.loading = 'lazy'; pic.width = pic.height = 200;
+    const w = i + 1, first = C.firstOf(w), shut = first > top, pic = el('img'); pic.src = `worlds/${w}.jpg`; pic.alt = ''; pic.loading = 'lazy'; pic.width = 800; pic.height = 400;
     const row = el('div', 'world' + (shut ? ' shut' : ''), pic, el('div', '', el('b', '', name), el('div', 'trio', ...Array.from({ length: C.EACH }, (_, j) => {
       const n = first + j, open = n <= top, done = n <= save.beat, b = el('button', open ? n === top && !done ? 'next' : '' : 'locked', el('b', '', String(n)), el('small', '', 'Boss ' + C.bossSize(n))); b.disabled = !open; b.setAttribute('aria-label', `Level ${n}, boss size ${C.bossSize(n)}${done ? ', beaten' : open ? '' : ', locked'}`);
       if (done) b.append(el('em', '', '✓')); if (!open) b.insertAdjacentHTML('beforeend', LOCK); b.onclick = () => { unlock(); sfx.click(); travel(n, () => start(n)); }; if (n === save.level) here = b; return b; })))); return row;
@@ -333,7 +333,7 @@ click('tweakSend', async () => {
 
 // --- Dailies -------------------------------------------------------------------------------------
 let cut = false;                                           // a friend's link can arrive in the middle of a round, which ends it
-const daily = dailies({ level: reached, shop, save, store, el, sfx, rush, unlock, view, skin, music: back => music('world', back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
+const daily = dailies({ level: reached, shop, save, store, el, sfx, unlock, view, skin, music: (back, tune = 'world') => music(tune, back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
   enter: () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels', 'soundPop']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
   curtain: (name, f) => { text('load', name + '…'); show('load'); setTimeout(() => { f(); show('load', false); }, 60); },
   leave: used => { prev = performance.now(); if (used || cut) { cut = false; travel(save.level, menu); } else { mode = 'menu'; show('menu'); paintMenu(); } } });

@@ -1,4 +1,4 @@
-// The two tunes, written out as notes and rendered once into seamless loops, so playing them costs almost nothing.
+// The tunes, written out as notes and rendered once into seamless loops, so playing them costs almost nothing.
 // Both sit in the key the food sounds use (A major, and its relative F sharp minor for the boss), so eating always fits.
 const RATE = 32000, STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 const midi = n => 12 * (+n.at(-1) + 1) + STEP[n[0]] + (n[1] === '#' ? 1 : 0), hz = m => 440 * 2 ** ((m - 69) / 12);
@@ -16,7 +16,8 @@ export const PARTS = {
   Y: { chords: ['D', 'E', 'A', 'F#m', 'D', 'E', 'F#m', 'F#m'], lead: ['f#5.4 a5.4 d6.6 c#6.2', 'b5.6 g#5.6 e5.4', 'a5.4 c#6.4 e6.6 c#6.2', 'c#6.6 a5.6 f#5.4', 'd6.3 c#6.3 a5.2 f#5.4 a5.4', 'b5.3 a5.3 g#5.2 b5.4 e6.4', 'c#6.6 a5.4 b5.2 c#6.4', 'f#5.8 r.8'] },
   Z: { riff: 1, chords: ['F#m', 'F#m', 'E', 'E', 'D', 'D', 'E', 'E'], lead: ['f#4.2 r.2 a4.2 r.2 c#5.4 r.4', 'a4.2 r.2 c#5.2 r.2 f#5.4 r.4', 'e4.2 r.2 g#4.2 r.2 b4.4 r.4', 'g#4.2 r.2 b4.2 r.2 e5.4 r.4', 'd5.2 r.2 f#5.2 r.2 a5.4 r.4', 'a5.2 f#5.2 d5.2 f#5.2 a5.4 r.4', 'b5.2 g#5.2 e5.2 g#5.2 b5.4 r.4', 'g#5.2 a5.2 b5.4 c#6.4 r.4'] },
 };
-export const SONGS = { world: { bpm: 120, form: ['A', 'A2', 'B', 'C', 'A2'] }, boss: { bpm: 132, boss: 1, form: ['X', 'Y', 'X', 'Z'] } };
+export const SONGS = { world: { bpm: 120, form: ['A', 'A2', 'B', 'C', 'A2'] }, boss: { bpm: 132, boss: 1, form: ['X', 'Y', 'X', 'Z'] },
+  run: { bpm: 144, drive: 1, form: ['A2', 'B', 'A', 'B'] } };           // the world tune made into a race: quicker, a beat on every count, and a running bass
 
 // Turn a song into plain events: [instrument, start in sixteenths, length, pitch, loudness, pan]
 export function score(name) {
@@ -28,14 +29,14 @@ export function score(name) {
       // Lead, with a softer second voice a chord tone below on the busier repeats
       let at = 0; for (const w of P.lead[b].split(' ')) { const [n, l] = w.split('.'), len = +l; if (n !== 'r') { const m = midi(n); add(P.calm ? 'bell' : 'lead', t0 + at, len, m, at % 8 ? 0.85 : 1, 0); if (id === 'A2' || id === 'Y' || id === 'B') { let h = 0; for (let i = 0; i < 3; i++) for (const o of [48, 60, 72]) { const c = midi(tones[i] + '0') - 12 + o; if (c <= m - 3 && c > h) h = c; } add('soft', t0 + at, len, h, 0.7, 0.3); } } at += len; }
       // Bass
-      const line = song.boss ? [[0, 0, 2], [3, 0, 1], [4, 12, 2], [6, 0, 2], [8, 0, 1], [10, 7, 2], [12, 12, 2], [14, 10, 2]] : P.calm ? [[0, 0, 6], [8, 7, 4], [12, 0, 4]] : [[0, 0, 2], [3, 12, 1], [6, 0, 2], [8, 7, 2], [11, 12, 1], [14, 0, 2]];
+      const line = song.drive ? [0, 2, 4, 6, 8, 10, 12, 14].map(s => [s, s % 4 ? 12 : 0, 1]) : song.boss ? [[0, 0, 2], [3, 0, 1], [4, 12, 2], [6, 0, 2], [8, 0, 1], [10, 7, 2], [12, 12, 2], [14, 10, 2]] : P.calm ? [[0, 0, 6], [8, 7, 4], [12, 0, 4]] : [[0, 0, 2], [3, 12, 1], [6, 0, 2], [8, 7, 2], [11, 12, 1], [14, 0, 2]];
       for (const [s, up, l] of line) { let n = root + up; if (up === 10) n = root + (ch === 'F#m' ? 10 : 7); add('bass', t0 + s, l, n, s ? 0.85 : 1, 0); }
       // Chords: a soft bed, short off-beat stabs, and a rolling arpeggio
       for (let i = 0; i < 3; i++) add('pad', t0, 16, near(i, 57), 1, (i - 1) * 0.5);
       if (!P.calm) for (const s of song.boss ? [2, 6, 11, 14] : [2, 6, 10, 14]) for (let i = 0; i < 3; i++) add('stab', t0 + s, 1, near(i, 61), 0.9, (i - 1) * 0.6);
       const roll = song.boss ? [0, 2, 1, 2] : [0, 1, 2, 1]; for (let s = 0; s < 16; s += P.calm || id === 'B' || song.boss ? 1 : 2) add('arp', t0 + s, 1, near(roll[(s >> (P.calm || id === 'B' || song.boss ? 0 : 1)) % 4], 69) + (s % 16 > 11 ? 12 : 0), s % 4 ? 0.6 : 0.9, s % 8 < 4 ? -0.45 : 0.45);
       // Drums
-      for (const s of P.calm ? [0, 8] : song.boss ? [0, 6, 8, 11] : [0, 7, 8]) add('kick', t0 + s, 1, 0, s === 7 || s === 11 || s === 6 ? 0.6 : 1, 0);
+      for (const s of song.drive ? [0, 4, 8, 12] : P.calm ? [0, 8] : song.boss ? [0, 6, 8, 11] : [0, 7, 8]) add('kick', t0 + s, 1, 0, s === 7 || s === 11 || s === 6 ? 0.6 : 1, 0);
       if (!P.calm || b > 3) for (const s of [4, 12]) add('clap', t0 + s, 1, 0, P.calm ? 0.5 : 1, 0.08);
       for (let s = 0; s < 16; s += 2) add('hat', t0 + s, 1, 0, s % 4 === 2 ? 1 : 0.45, -0.25); if (song.boss || id === 'A2') for (let s = 1; s < 16; s += 2) add('hat', t0 + s, 1, 0, 0.25, 0.25);
       if (fill) for (const [s, n] of [[10, 57], [12, 54], [13, 50], [14, 45]]) add('tom', t0 + s, 1, n, 0.8, (52 - n) / 20);

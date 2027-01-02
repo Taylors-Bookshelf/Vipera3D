@@ -1,4 +1,4 @@
-// Small synthesised arcade sounds, and the two tunes from music.js. No audio files.
+// Small synthesised arcade sounds, and the tunes from music.js. No audio files.
 import { render } from './music.js';
 let ctx, out, songs, combo = 0, last = 0, want = null, duck = 1, playing = null, hold = 0;
 const mix = { sfx: 0.7, sfxOn: true, music: 0.6, musicOn: true }, loops = {}, glide = (g, v, t = 0.12) => { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(v, ctx.currentTime, t); };
@@ -22,13 +22,13 @@ export function unlock() {
   } catch { ctx = null; }
 }
 const level = () => { if (!ctx) return; out.gain.value = mix.sfxOn ? mix.sfx * 0.6 : 0; glide(songs, mix.musicOn ? mix.music ** 1.4 * 0.75 * duck : 0); };
-export function setSound(m) { Object.assign(mix, m); session(); level(); follow(); if (ctx && !loops.boss) prepare(); }
+export function setSound(m) { Object.assign(mix, m); session(); level(); follow(); if (ctx && !(loops.boss && loops.run)) prepare(); }
 // Which tune should be playing (or null for silence), and how far it steps back behind menus.
 export function music(name, back = 1, after = 0) { if (name === want && back === duck) return; if (name !== want) hold = after; want = name; duck = back; level(); follow(); }
 let busy = false;
-export async function prepare() { if (busy || !mix.musicOn) return; busy = true; for (const k of ['world', 'boss']) if (!loops[k]) try { loops[k] = await render(k); follow(); } catch { } busy = false; }
+export async function prepare() { if (busy || !mix.musicOn) return; busy = true; const left = ['world', 'boss', 'run'].filter(k => !loops[k]); while (left.length) { const k = left.splice(Math.max(0, left.indexOf(want)), 1)[0]; try { loops[k] = await render(k); follow(); } catch { } } busy = false; }
 function follow() {
-  if (!ctx) return; const next = mix.musicOn && mix.music > 0 ? want : null; if (playing && playing.name === next) return;
+  if (!ctx) return; const next = mix.musicOn && mix.music > 0 ? want : null; if (playing && (playing.name === next || next && !loops[next])) return;   // a tune that isn't ready yet: keep the old one going
   if (playing) { const { src, g } = playing; glide(g, 0, 0.16); src.stop(ctx.currentTime + 0.9); playing = null; }
   if (!next || !loops[next]) return;
   const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + hold; hold = 0; src.buffer = loops[next]; src.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.05); src.connect(g).connect(songs); src.start(t); playing = { name: next, src, g };
@@ -40,8 +40,6 @@ function tone(f, f2, dur, type = 'square', g = 0.2, at = 0) {
   o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur); a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(g, t + 0.008); a.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(a).connect(out); o.start(t); o.stop(t + dur + 0.02);
 }
 function noise(dur, f, g = 0.3) { if (!ctx || !mix.sfxOn) return; const n = ctx.sampleRate * dur | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2; const s = ctx.createBufferSource(), q = ctx.createBiquadFilter(), a = ctx.createGain(); s.buffer = b; q.type = 'lowpass'; q.frequency.value = f; a.gain.value = g; s.connect(q).connect(a).connect(out); s.start(); }
-// In the Run, the music picks up a touch as you get faster (0 to 1).
-export function rush(k) { if (ctx && playing) playing.src.playbackRate.setTargetAtTime(1 + 0.07 * k, ctx.currentTime, 0.3); }
 const step = () => { const n = performance.now(); combo = n - last < 700 ? Math.min(combo + 1, 14) : 0; last = n; return 2 ** ([0, 2, 4, 7, 9][combo % 5] / 12 + Math.floor(combo / 5)); };
 export const sfx = {
   food: () => { const k = step(); tone(440 * k, 620 * k, 0.07, 'triangle', 0.26); },
@@ -61,7 +59,7 @@ export const sfx = {
   crack: () => { noise(0.05, 5200, 0.5); setTimeout(() => noise(0.09, 3600, 0.6), 130); tone(520, 1180, 0.16, 'triangle', 0.24, 0.27); tone(780, 1570, 0.14, 'triangle', 0.16, 0.36); },
   step: k => tone(300 + 420 * k, 340 + 460 * k, 0.045, 'triangle', 0.12), nope: () => tone(190, 130, 0.12, 'sine', 0.3), open: () => [659, 880, 1175].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.22, 0.12 + i * 0.09)),
   dive: () => { tone(620, 90, 0.6, 'sine', 0.36); noise(0.4, 500, 0.4); }, count: go => tone(go ? 880 : 440, go ? 880 : 440, go ? 0.34 : 0.13, 'triangle', 0.34),
-  shave: () => { noise(0.14, 6500, 0.24); tone(900, 1500, 0.09, 'sine', 0.15); }, pad: () => { tone(300, 1500, 0.28, 'sawtooth', 0.13); tone(600, 1800, 0.22, 'triangle', 0.16, 0.05); },
+  shave: () => { noise(0.14, 6500, 0.24); tone(900, 1500, 0.09, 'sine', 0.15); }, pad: () => { sfx.speed(); [659, 880, 1319].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.2, 0.05 + i * 0.06)); },
   max: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f, 0.2, 'triangle', 0.27, i * 0.055)); tone(200, 1600, 0.4, 'sawtooth', 0.09); }, hold: n => { const f = 1047 * 2 ** (Math.min(n, 12) / 12); tone(f, f, 0.09, 'triangle', 0.2); tone(f * 1.5, f * 1.5, 0.1, 'triangle', 0.14, 0.06); },
   buy: () => { tone(660, 660, 0.08, 'square', 0.12); tone(990, 990, 0.18, 'square', 0.12, 0.08); }, click: () => tone(600, 760, 0.05, 'triangle', 0.2),
 };

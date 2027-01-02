@@ -8,23 +8,21 @@ const steps = ds => { let o = AZ[ds.length]; for (let i = 0; i < ds.length; i +=
 export const write = {
   coil: p => [p.w + '' + p.h, cells(p.rocks), cells(p.eggs), steps(p.sol.slice(1).map((c, i) => heading(p, p.sol[i], c)))].join(' '),
   burrow: p => [p.w + '' + p.h, cells(p.walls), cells(p.snake), cells(p.eggs), cells([p.exit]), steps(p.sol)].join(' '),
-  maze: p => [p.w + '' + (p.h % 10), cells(p.open), cells([p.start, p.exit]), cells(p.eggs)].join(' '),
 };
 const size = t => ({ w: +t[0], h: +t[1] || 10 });
 export const read = {
   coil: t => { const [s, r, e, d] = t.split(' '), p = { ...size(s), rocks: nums(r), eggs: nums(e) }; p.sol = [p.eggs[0]]; for (const x of unstep(d)) p.sol.push(beside(p, p.sol[p.sol.length - 1], x)); return p; },
   burrow: t => { const [s, w, b, e, x, d] = t.split(' '); return { ...size(s), walls: nums(w), snake: nums(b), eggs: nums(e), exit: nums(x)[0], sol: unstep(d) }; },
-  maze: t => { const [s, o, b, e] = t.split(' '), [start, exit] = nums(b); return { ...size(s), open: nums(o), start, exit, eggs: nums(e) }; },
 };
 // The same puzzle seen in a mirror (1), upside down (2) or both (3).
 export function turned(kind, p, way) {
-  if (kind === 'maze') way &= 1; if (!way) return p;        // a maze is always entered from below, so it's only ever mirrored
+  if (!way) return p;
   const c = k => { let x = k % p.w, y = Math.floor(k / p.w); if (way & 1) x = p.w - 1 - x; if (way & 2) y = p.h - 1 - y; return y * p.w + x; }, d = k => k % 2 ? way & 2 ? 4 - k : k : way & 1 ? 2 - k : k, q = { ...p };
-  for (const k of ['rocks', 'eggs', 'walls', 'snake']) if (p[k]) q[k] = p[k].map(c); for (const k of ['start', 'exit']) if (k in p) q[k] = c(p[k]);
-  if (p.open) { q.open = []; p.open.forEach((o, i) => { q.open[c(i)] = [0, 1, 2, 3].reduce((m, k) => o >> k & 1 ? m | 1 << d(k) : m, 0); }); } if (p.sol) q.sol = p.sol.map(kind === 'burrow' ? d : c); return q;
+  for (const k of ['rocks', 'eggs', 'walls', 'snake']) if (p[k]) q[k] = p[k].map(c); if ('exit' in p) q.exit = c(p.exit);
+  if (p.sol) q.sol = p.sol.map(kind === 'burrow' ? d : c); return q;
 }
 let bank = null, asked = null;
-export const stock = () => asked ||= import('./bank.js').then(m => { bank = Object.fromEntries(['coil', 'burrow', 'maze'].map(k => [k, m[k.toUpperCase()].trim().split('\n')])); });
+export const stock = () => asked ||= import('./bank.js').then(m => { bank = Object.fromEntries(['coil', 'burrow'].map(k => [k, m[k.toUpperCase()].trim().split('\n')])); });
 export const ready = day => day <= FIRST || !!bank;
 export function puzzle(kind, day) { if (day <= FIRST) return EARLY[kind][day - 1]; const n = day - FIRST - 1; return turned(kind, read[kind](bank[kind][n % SPAN]), Math.floor(n / SPAN) % 4); }
 
@@ -52,16 +50,4 @@ export const BURROW = [
   {w:6,h:8,walls:[0,4,8,14,16,17,18,20,22,23,29,35,36,37,39],snake:[2,3,9],eggs:[21,26,6,38],exit:32,sol:[2,1,1,1,1,0,0,3,3,3,3,2,2,1,2,1,0,1,1,0,0,0,1,1,1,2,2,3,3]},
   {w:6,h:8,walls:[4,5,8,13,15,16,21,22,25,28,30,31,37,39,45],snake:[2,3,9],eggs:[11,26,1,12],exit:43,sol:[2,1,2,1,1,0,0,1,0,1,0,0,3,3,3,3,2,2,3,2,2,1,2,1,1,0,0,1,1,1,1,2]},
 ];
-export const MAZE = [
-  {w:5,h:7,open:[1,6,2,3,6,2,11,13,13,14,10,9,7,5,14,11,5,14,3,14,9,4,10,10,10,2,3,12,9,14,9,13,5,5,12],start:32,exit:2,eggs:[9,11],par:7,sol:[32,33,34,29,24,19,14,9,8,7,6,11,12,13,14,9,8,7,2]},
-  {w:6,h:8,open:[3,5,6,2,2,2,11,6,11,13,12,10,10,10,9,6,3,12,11,13,6,9,13,6,9,7,13,5,5,14,3,13,5,7,5,12,11,4,2,11,5,6,9,5,13,12,1,12],start:45,exit:3,eggs:[18,29,36],par:9,sol:[45,44,43,42,36,30,31,32,33,34,35,29,28,27,26,25,24,18,12,6,0,1,2,8,9,3]},
-  {w:6,h:8,open:[3,7,6,2,3,6,10,10,11,14,10,10,11,12,9,14,9,14,11,4,2,10,3,12,10,3,12,10,9,6,11,13,5,13,6,10,11,5,7,7,13,14,8,1,13,12,1,12],start:45,exit:3,eggs:[40,21,2],par:10,sol:[45,39,40,34,33,27,21,15,9,8,2,1,0,6,12,18,24,30,31,32,33,27,21,15,9,3]},
-  {w:7,h:9,open:[3,7,6,2,3,4,2,10,10,11,15,14,3,14,11,12,10,10,9,12,10,9,6,10,10,1,5,14,1,14,10,10,1,6,10,2,10,10,11,6,9,14,9,14,11,12,9,6,10,3,12,10,3,5,12,10,9,5,13,13,5,5,12],start:59,exit:3,eggs:[38,51,22],par:11,sol:[59,58,51,44,37,30,23,16,9,2,1,0,7,14,21,22,29,36,43,50,49,56,57,58,51,44,45,38,31,24,17,10,3]},
-  {w:7,h:9,open:[2,1,6,2,3,7,6,10,1,15,15,12,10,10,9,6,10,10,3,13,14,2,11,12,10,10,1,14,10,10,3,12,9,5,14,10,10,9,5,5,6,10,9,13,4,1,5,14,10,3,5,5,5,5,12,10,9,5,5,5,5,5,12],start:59,exit:3,eggs:[18,57,38],par:13,sol:[59,60,61,62,55,48,41,34,27,20,19,18,25,32,33,34,41,48,55,62,61,60,59,58,57,56,49,50,51,52,53,54,47,40,39,38,37,30,31,24,17,10,3]},
-  {w:7,h:9,open:[3,5,6,2,3,7,6,11,6,11,15,13,12,10,10,9,12,10,3,5,12,9,5,5,12,9,5,6,3,5,5,5,5,5,14,11,7,5,7,5,5,14,10,10,2,8,3,6,10,8,10,9,5,14,9,14,1,13,5,4,8,1,12],start:59,exit:3,eggs:[40,0,4],par:15,sol:[59,58,57,50,43,36,37,38,39,40,41,34,27,26,25,18,19,20,13,6,5,4,11,10,9,2,1,0,7,14,21,22,23,24,17,10,3]},
-  {w:7,h:10,open:[3,5,6,2,3,7,6,11,6,11,13,15,12,10,10,9,12,3,12,3,14,10,3,5,14,3,12,10,9,12,3,12,9,6,10,3,6,9,6,3,13,14,10,9,5,13,12,3,14,9,5,6,3,5,12,10,2,2,10,11,4,2,8,9,13,12,9,5,13,4],start:66,exit:3,eggs:[47,34,18],par:16,sol:[66,59,52,53,54,47,48,41,34,27,20,13,6,5,4,11,18,17,24,23,22,29,28,21,14,7,0,1,2,9,10,3]},
-  {w:8,h:10,open:[3,5,7,6,2,1,5,6,10,1,14,10,10,1,5,14,10,2,10,10,9,7,6,10,11,12,9,14,3,12,9,14,11,5,6,9,12,3,6,10,10,2,10,3,6,10,9,14,11,12,9,12,10,8,2,10,10,3,6,1,12,3,12,10,11,12,9,5,7,13,6,10,9,5,5,5,13,5,13,12],start:76,exit:4,eggs:[57,30,18,71],par:18,sol:[76,68,67,66,58,57,65,64,56,48,40,32,24,16,8,0,1,2,3,11,19,27,26,18,10,2,1,0,8,16,24,32,40,48,56,64,72,73,74,75,76,77,78,79,71,63,55,47,39,31,30,22,21,20,12,4]},
-  {w:7,h:10,open:[3,4,2,2,3,4,2,11,5,14,11,15,6,10,10,3,12,11,12,11,12,10,11,6,10,2,11,6,10,10,10,10,10,10,10,10,11,12,11,12,10,10,10,9,7,12,3,14,10,11,6,9,6,11,12,10,8,11,6,9,13,6,10,1,12,9,5,5,13,12],start:66,exit:3,eggs:[46,9,27],par:19,sol:[66,67,68,69,62,55,48,41,34,27,26,33,40,47,46,53,60,61,68,67,66,65,58,57,50,49,42,35,28,21,14,7,8,9,16,15,22,29,36,43,44,45,38,31,24,17,10,3]},
-  {w:8,h:10,open:[3,5,5,6,2,3,7,6,10,3,5,14,11,14,8,10,10,10,3,14,10,11,4,10,10,10,8,10,11,12,3,14,11,12,2,10,10,3,12,10,9,6,11,13,12,8,3,14,3,12,9,5,6,1,14,10,9,7,5,7,13,6,10,10,3,12,3,12,1,14,9,14,9,5,13,5,4,9,5,12],start:76,exit:4,eggs:[9,36,65,77],par:21,sol:[76,75,74,73,72,64,65,57,58,59,60,61,69,77,78,79,71,63,55,47,39,31,23,15,7,6,5,13,21,29,28,36,44,43,35,27,19,11,3,2,1,0,8,16,24,32,33,25,17,9,10,11,19,27,35,43,44,36,28,20,12,4]},
-];
-const EARLY = { coil: COIL, burrow: BURROW, maze: MAZE };
+const EARLY = { coil: COIL, burrow: BURROW };
