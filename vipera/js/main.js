@@ -333,10 +333,12 @@ click('tweakSend', async () => {
 
 // --- Dailies -------------------------------------------------------------------------------------
 let cut = false;                                           // a friend's link can arrive in the middle of a round, which ends it
+const toDaily = () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels', 'soundPop']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); };
+const toMenu = used => { prev = performance.now(); if (used || cut) { cut = false; travel(save.level, menu); } else { mode = 'menu'; show('menu'); paintMenu(); } };
 const daily = dailies({ level: reached, shop, save, store, el, sfx, unlock, view, skin, music: (back, tune = 'world') => music(tune, back), coins: paintMenu, portrait: id => view.portrait(C.SKINS.find(s => s.id === id)),
-  enter: () => { if (mode !== 'menu' && mode !== 'daily') cut = true; mode = 'daily'; stick = null; hold = false; closeTweaks(); for (const s of ['menu', 'hud', 'result', 'pause', 'shop', 'levels', 'soundPop']) show(s, false); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, lab.width, lab.height); },
+  enter: toDaily, leave: toMenu,
   curtain: (name, f) => { text('load', name + '…'); show('load'); setTimeout(() => { f(); show('load', false); }, 60); },
-  leave: used => { prev = performance.now(); if (used || cut) { cut = false; travel(save.level, menu); } else { mode = 'menu'; show('menu'); paintMenu(); } } });
+  home: () => { for (const p of ['shop', 'levels', 'soundPop']) show(p, false); if (mode !== 'menu' && mode !== 'daily') { toDaily(); toMenu(); } } });
 click('dailyBtn', () => daily.hub());
 
 document.body.classList.toggle('master', !!save.master); for (const e of document.querySelectorAll('.ver')) e.textContent = `Version ${VERSION}, ${new Date(BUILD.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;

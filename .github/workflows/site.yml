@@ -10,10 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
       - name: Check the game rules and every daily
         run: |
-          node tests/rules.mjs & a=$!; node tests/dailies.mjs 1/2 & b=$!; node tests/dailies.mjs 2/2 & c=$!
-          wait $a && wait $b && wait $c
+          node tests/rules.mjs & a=$!; node tests/dailies.mjs 1/2 & b=$!; node tests/dailies.mjs 2/2 & c=$!; node tests/club.mjs & d=$!
+          wait $a && wait $b && wait $c && wait $d
   deploy:
     needs: check
     runs-on: ubuntu-latest

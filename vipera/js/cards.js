@@ -4,6 +4,7 @@ import * as run from './run.js';
 import { clock } from './runview.js';
 import { seeded } from './sim.js';
 import { dateName } from './release.js';
+import { counted } from './club.js';
 const NAME = { coil: 'Coil', burrow: 'Burrow', run: 'Run' }, PACE = { coil: [9, 20], burrow: [8, 18] }, Q = '#1f9d55', S = '#ffd23f', W = '#fff7e8';
 const WORLD = { 1: ['#12303e', '#2a6f86'], 2: ['#3a1f33', '#a0603c'], 3: ['#17143a', '#6a67a0'], 4: ['#123c46', '#3f9a66'], 5: ['#5a5a9a', '#c9a9c4'], 6: ['#a5483f', '#f2a66a'], 7: ['#2b3f94', '#8fc4f5'], 8: ['#2c1a50', '#8a5fb8'], 9: ['#2a0f1c', '#b34a2e'], 10: ['#a4539c', '#ffa9c8'], 11: ['#1f4a44', '#7fb04e'], 12: ['#1b1242', '#6b5bc4'], 13: ['#1c7390', '#e6bd84'], 14: ['#33402a', '#8aa03e'], 15: ['#130a36', '#6a48b8'] };
 // How quick each stretch was: one colour per egg.
@@ -39,11 +40,7 @@ export function card(r, skin) {
 }
 const times = (n, one) => n === 0 ? 'no ' + one + 's' : n + ' ' + one + (n > 1 ? 's' : ''), cap = t => t[0].toUpperCase() + t.slice(1);
 export const short = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-// Burrow is won on moves. After that, and in Coil from the start, fewer restarts win, and then the time. The Run is won on time.
-export const counted = kind => kind === 'burrow' ? 'moves' : '';
 export const big = r => r.kind === 'run' ? clock(r.ms) : counted(r.kind) ? r.moves + ' ' + counted(r.kind) : short(r.ms);
-const order = (r, kind) => [counted(kind) ? r.moves : 0, r.restarts || 0, r.ms];
-export const ahead = (a, b) => { const x = order(a, a.kind), y = order(b, a.kind), i = x.findIndex((v, i) => v !== y[i]); return i >= 0 && x[i] < y[i]; };
 // A perfect puzzle: no restarts, no hints, and in Burrow the fewest moves there can be.
 export const perfect = r => r.kind !== 'run' && r.restarts === 0 && !r.hints && (r.par === undefined || r.moves === r.par);
 export const full = r => r.kind === 'run' ? clock(r.ms) : [big(r), times(r.restarts || 0, 'restart'), ...(counted(r.kind) ? [short(r.ms)] : [])].join(', ');

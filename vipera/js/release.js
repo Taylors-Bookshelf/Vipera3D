@@ -10,3 +10,5 @@ export const chestAt = n => n === 3 ? { name: 'Small chest', coins: 400, scales:
 // The calendar day a daily belongs to, and how it's written.
 export const dateOf = day => { const [y, m, d] = LAUNCH.split('-').map(Number); return new Date(y, m - 1, d + day - 1, 12); };
 export const dateName = (day, month = 'long') => dateOf(day).toLocaleDateString('en-US', { month, day: 'numeric' });
+// The friends leaderboard's address on Cloudflare (see club/). While this is empty, the leaderboard stays hidden.
+export const CLUB = '';
